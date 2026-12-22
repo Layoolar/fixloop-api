@@ -103,18 +103,18 @@
 
 ## Phase 6: Action, investigate mode (§8.4, §8.5)
 
-- [ ] `action.yml` with the inputs from §8.2; secrets masked
-- [ ] Workflow template `templates/fixloop.yml` (two jobs, SHA-pinned, `persist-credentials: false`)
-- [ ] `.fixloop.yml` loader with zod and defaults
-- [ ] OIDC exchange, fetch task, post events and result (with bounded retries)
-- [ ] Verify the Agent SDK's current options against the installed version (tool allow-list, permission mode, hooks or `canUseTool`, in-process MCP tools, turn limits) and record the findings in the action README
-- [ ] Path guard: deny outside the checkout, `.git/**`, `.env*` and key files
-- [ ] `describe_schema` tool
-- [ ] `sql_query` tool: single-SELECT parser, allowed tables, `BEGIN READ ONLY` + `statement_timeout`, row limit, column redaction
-- [ ] Investigation prompt built from the task payload; output validated against the schema; invalid output → `needs_review` result
-- [ ] `connection_test` task type: OIDC works, Anthropic key works, `SELECT 1` works
-- [ ] Child processes get a scrubbed env; bundled `dist/` checked in
-- [ ] Tests: the SQL guard rejects INSERT, UPDATE, DELETE, DDL, multiple statements and functions with side effects; path guard; redaction; result size limits
+- [x] `action.yml` with the inputs from §8.2; secrets masked
+- [x] Workflow template `templates/fixloop.yml` (two jobs, SHA-pinned, `persist-credentials: false`). *`actions/checkout` pinned to v7.0.1's commit; the Action's own ref is a placeholder until the public repo exists.*
+- [x] `.fixloop.yml` loader with zod and defaults (unknown keys rejected; schema names must be plain identifiers)
+- [x] OIDC exchange, fetch task, post events and result (with bounded retries on network, 429 and 5xx only)
+- [x] Verify the Agent SDK's current options against the installed version (tool allow-list, permission mode, hooks or `canUseTool`, in-process MCP tools, turn limits) and record the findings in the action README. *Smoke-tested by starting the real runtime with these options and an invalid key.*
+- [x] Path guard: deny outside the checkout, `.git/**`, `.env*` and key files. *Also: secret-looking files are moved out of the checkout during the run, so Grep can't surface their contents.*
+- [x] `describe_schema` tool
+- [x] `sql_query` tool: single-SELECT parser, allowed tables, `BEGIN READ ONLY` + `statement_timeout`, row limit, column redaction. *Plus Postgres's single-statement protocol, and the allowed schemas as `search_path`.*
+- [x] Investigation prompt built from the task payload; output validated against the schema; invalid output → `needs_review` result. *SQL/code evidence that doesn't match what actually ran is downgraded to a hypothesis.*
+- [x] `connection_test` task type: OIDC works, Anthropic key works, `SELECT 1` works
+- [x] Child processes get a scrubbed env; bundled `dist/` checked in
+- [x] Tests: the SQL guard rejects INSERT, UPDATE, DELETE, DDL, multiple statements and functions with side effects; path guard; redaction; result size limits. *DB layer also tested against a real Postgres. Not yet run end to end in GitHub Actions with a real key (founder setup).*
 
 **Done when:** an investigate task on the demo repo returns a real diagnosis and a draft reply.
 
