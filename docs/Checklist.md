@@ -198,13 +198,14 @@
 
 ## Phase 12: Beta readiness
 
-- [ ] Full end-to-end run on a fresh GitHub account and a fresh Telegram bot
-- [ ] Failure drills: missing workflow, missing secret, bad key, DB unreachable, runner timeout, tests fail, PR permission denied, callback lost, duplicate job
-- [ ] Disconnect and uninstall verified (tasks cancelled, repos disabled, webhook removed)
-- [ ] Demo repo and demo script ready
-- [ ] Hosting live (API, frontend, Postgres) with HTTPS
-- [ ] Incident and support process written down
-- [ ] First design partners invited
+- [ ] Full end-to-end run on a fresh GitHub account and a fresh Telegram bot (founder action; steps in `Beta-Runbook.md` §1)
+- [x] Failure drills: missing workflow, missing secret, bad key, DB unreachable, runner timeout, tests fail, PR permission denied, callback lost, duplicate job (each covered by an automated test; manual repeat on real accounts in `Beta-Runbook.md` §2)
+- [x] Disconnect and uninstall verified (tasks cancelled, repos disabled, webhook removed) (tests in github, telegram, replies and security suites; `Beta-Runbook.md` §3)
+- [x] Demo repo and demo script ready (`fixloop-demo`, `DEMO.md`)
+- [x] Deploy guide written (`Deploy.md`)
+- [ ] Hosting live (API, frontend, Postgres) with HTTPS (founder action; follow `Deploy.md`)
+- [x] Incident and support process written down (`Beta-Runbook.md` §4–5)
+- [ ] First design partners invited (founder action)
 
 ---
 
