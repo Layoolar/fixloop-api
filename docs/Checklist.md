@@ -55,12 +55,12 @@
 
 ## Phase 3: Triage (§5.2 step 3)
 
-- [ ] Triage service: one structured-output call to `TRIAGE_MODEL`, given the last N messages and the repo descriptions
-- [ ] Zod schema: category, severity, summary, needs_investigation, needs_code_change, suggested_repo_id, confidence, reasoning_summary, suggested_next_step
-- [ ] Invalid output or an API error → `triageStatus = needs_review` or `failed`; never guess
-- [ ] Runs async after ingest (an in-process queue is fine for the MVP), and re-runs on new messages when the issue is still open
-- [ ] Prompt labels message text as untrusted data
-- [ ] Tests: valid output is stored, invalid output → needs_review, prompt-injection text does not change the schema or the routing rules
+- [x] Triage service: one structured-output call to `TRIAGE_MODEL` (`messages.parse` + `zodOutputFormat`, effort `low`), given the last 20 messages and the repo descriptions. *Not yet run against the live API (no key in this environment). Verify with a real key during the Milestone A run.*
+- [x] Zod schema: category, severity, summary, needs_investigation, needs_code_change, suggested_repo_id, confidence, reasoning_summary, suggested_next_step (+ affected_area, reproducibility)
+- [x] Invalid output or refusal → `needs_review`; API error → `failed`; never guess
+- [x] Runs async after ingest (in-process queue), and re-runs on new messages while the issue is `open`; concurrent runs coalesce into one re-run
+- [x] Prompt labels message text as untrusted data; a repo id the model invents is dropped
+- [x] Tests: valid output is stored, invalid output → needs_review, prompt-injection text does not change the schema or the routing rules
 
 **Done when:** a new Telegram message produces a triaged issue with a structured result.
 

@@ -11,6 +11,8 @@ export interface AppDeps {
   config: Config;
   queue: BackgroundQueue;
   telegram: TelegramApi;
-  /** Called after an inbound message is stored (wired to triage in Phase 3). */
+  /** Called after an inbound message is stored (wired to triage). */
   onInboundMessage?: (issueId: string) => void;
+  /** Schedules (re-)triage of an issue. */
+  triage?: { schedule(issueId: string): void };
 }

@@ -1,10 +1,8 @@
 import "dotenv/config";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
-import { getPrisma } from "./db.js";
 import { logger } from "./lib/logger.js";
-import { createTelegramClient } from "./integrations/telegram/client.js";
-import { BackgroundQueue } from "./jobs/queue.js";
+import { buildDeps } from "./runtime.js";
 
 function main() {
   let config;
@@ -15,13 +13,16 @@ function main() {
     process.stderr.write(`${(err as Error).message}\n`);
     process.exit(1);
   }
-  const db = getPrisma();
-  const app = createApp({ db, config, queue: new BackgroundQueue(), telegram: createTelegramClient() });
+  const deps = buildDeps(config);
+  const app = createApp(deps);
   const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "api listening"));
 
   const shutdown = () => {
     server.close(() => {
-      void db.$disconnect().finally(() => process.exit(0));
+      void deps.queue
+        .idle()
+        .then(() => deps.db.$disconnect())
+        .finally(() => process.exit(0));
     });
   };
   process.on("SIGINT", shutdown);
