@@ -8,7 +8,9 @@ import { cancelTask, retryTask, serializeTask } from "../tasks/service.js";
 const listQuery = z.object({
   issueId: z.string().max(100).optional(),
   state: z.enum(["created", "dispatched", "running", "completed", "failed", "cancelled", "expired"]).optional(),
+  type: z.enum(["investigate", "fix", "connection_test"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
+  before: z.coerce.date().optional(),
 });
 
 /** Jobs (Plan §13): list, detail, cancel, retry. */
@@ -21,12 +23,12 @@ export function taskRoutes(deps: AppDeps): Router {
     const a = auth(req);
     const q = listQuery.parse(req.query);
     const tasks = await db.task.findMany({
-      where: { workspaceId: a.workspaceId, issueId: q.issueId, state: q.state },
+      where: { workspaceId: a.workspaceId, issueId: q.issueId, state: q.state, type: q.type, ...(q.before ? { createdAt: { lt: q.before } } : {}) },
       orderBy: { createdAt: "desc" },
       take: q.limit,
-      include: { repository: { select: { fullName: true } } },
+      include: { repository: { select: { fullName: true } }, issue: { select: { summary: true } }, attempts: { orderBy: { number: "desc" }, take: 1, select: { githubRunUrl: true } } },
     });
-    res.json({ tasks: tasks.map(serializeTask) });
+    res.json({ tasks: tasks.map((t) => ({ ...serializeTask(t), issueSummary: t.issue?.summary ?? null, runUrl: t.attempts[0]?.githubRunUrl ?? null })) });
   });
 
   r.get("/:id", async (req, res) => {

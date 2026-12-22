@@ -21,6 +21,7 @@ model Workspace {
   updatedAt        DateTime @updatedAt
 
   memberships   Membership[]
+  invites       WorkspaceInvite[]
   telegram      TelegramIntegration[]
   conversations Conversation[]
   messages      Message[]
@@ -58,6 +59,21 @@ model Membership {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+// One-time invite link created by an owner. Only the SHA-256 of the token is stored.
+model WorkspaceInvite {
+  id          String    @id @default(cuid())
+  workspaceId String
+  tokenHash   String    @unique
+  createdById String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  usedById    String?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
   @@index([workspaceId])
 }
 

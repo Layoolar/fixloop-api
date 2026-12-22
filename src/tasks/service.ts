@@ -4,6 +4,7 @@ import { audit } from "../lib/audit.js";
 import { conflict, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { PRODUCT } from "../product.js";
+import { failureHelp } from "../setup/failure-help.js";
 import { GitHubError, type GitHubApi } from "../integrations/github/client.js";
 import { LIMITS } from "./contract.js";
 
@@ -306,6 +307,7 @@ export function serializeTask(t: Task & { repository?: { fullName: string } }) {
     result: t.result,
     failureCategory: t.failureCategory,
     failureSummary: t.failureSummary,
+    failureHelp: t.state === "failed" || t.state === "expired" ? failureHelp(t.failureCategory) : null,
     pr: t.prNumber ? { number: t.prNumber, url: t.prUrl, branch: t.prBranch, status: t.prStatus } : null,
     createdAt: t.createdAt,
     dispatchedAt: t.dispatchedAt,

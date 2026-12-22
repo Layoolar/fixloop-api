@@ -2,7 +2,8 @@ import { Router, type CookieOptions } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
-import { conflict, unauthorized } from "../lib/errors.js";
+import { sha256 } from "../lib/crypto.js";
+import { badRequest, conflict, notFound, unauthorized } from "../lib/errors.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import {
   createSession,
@@ -16,12 +17,21 @@ import {
 const email = z.string().trim().toLowerCase().email().max(254);
 const password = z.string().min(10, "must be at least 10 characters").max(200);
 
-const signupBody = z.object({
-  email,
-  password,
-  name: z.string().trim().min(1).max(100).optional(),
-  workspaceName: z.string().trim().min(1).max(100),
-});
+const signupBody = z
+  .object({
+    email,
+    password,
+    name: z.string().trim().min(1).max(100).optional(),
+    workspaceName: z.string().trim().min(1).max(100).optional(),
+    inviteToken: z.string().min(10).max(100).optional(),
+  })
+  .refine((b) => b.workspaceName || b.inviteToken, { message: "Workspace name is required", path: ["workspaceName"] });
+
+async function findInvite(db: AppDeps["db"], token: string) {
+  const invite = await db.workspaceInvite.findUnique({ where: { tokenHash: sha256(token) }, include: { workspace: { select: { name: true } } } });
+  if (!invite || invite.usedAt || invite.expiresAt <= new Date()) return null;
+  return invite;
+}
 const loginBody = z.object({ email, password: z.string().min(1).max(200) });
 
 export function authRoutes(deps: AppDeps): Router {
@@ -40,10 +50,20 @@ export function authRoutes(deps: AppDeps): Router {
     const body = signupBody.parse(req.body);
     const existing = await db.user.findUnique({ where: { email: body.email } });
     if (existing) throw conflict("An account with this email already exists", "email_taken");
+    const invite = body.inviteToken ? await findInvite(db, body.inviteToken) : null;
+    if (body.inviteToken && !invite) throw badRequest("This invite link is invalid, used or expired. Ask for a new one.", "invite_invalid");
     const passwordHash = await hashPassword(body.password);
     const { user, workspace } = await db.$transaction(async (tx) => {
       const user = await tx.user.create({ data: { email: body.email, passwordHash, name: body.name } });
-      const workspace = await tx.workspace.create({ data: { name: body.workspaceName } });
+      if (invite) {
+        // Claim the invite atomically: two signups with the same link can't both join.
+        const claimed = await tx.workspaceInvite.updateMany({ where: { id: invite.id, usedAt: null }, data: { usedAt: new Date(), usedById: user.id } });
+        if (!claimed.count) throw badRequest("This invite link was just used. Ask for a new one.", "invite_invalid");
+        await tx.membership.create({ data: { userId: user.id, workspaceId: invite.workspaceId, role: "member" } });
+        await audit(tx, { workspaceId: invite.workspaceId, actorType: "user", actorId: user.id, action: "member.joined", targetType: "invite", targetId: invite.id });
+        return { user, workspace: { id: invite.workspaceId, name: invite.workspace.name } };
+      }
+      const workspace = await tx.workspace.create({ data: { name: body.workspaceName! } });
       await tx.membership.create({ data: { userId: user.id, workspaceId: workspace.id, role: "owner" } });
       await audit(tx, { workspaceId: workspace.id, actorType: "user", actorId: user.id, action: "workspace.created" });
       return { user, workspace };
@@ -51,6 +71,13 @@ export function authRoutes(deps: AppDeps): Router {
     const session = await createSession(db, user.id);
     res.cookie(SESSION_COOKIE, session.token, cookieOptions());
     res.status(201).json({ user: { id: user.id, email: user.email, name: user.name }, workspace: { id: workspace.id, name: workspace.name } });
+  });
+
+  // Lets the signup page show which workspace an invite is for.
+  r.get("/invites/:token", async (req, res) => {
+    const invite = await findInvite(db, String(req.params.token));
+    if (!invite) throw notFound("This invite link is invalid, used or expired");
+    res.json({ workspaceName: invite.workspace.name, expiresAt: invite.expiresAt });
   });
 
   r.post("/login", async (req, res) => {

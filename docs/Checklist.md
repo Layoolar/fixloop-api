@@ -152,12 +152,14 @@
 
 ## Phase 9: Full UI and onboarding (§5.1, §14)
 
-- [ ] Setup page with all steps, live status, saved progress, copy-paste fixes for each failure
-- [ ] Overview page
-- [ ] Jobs page (cancel, retry, failure summary)
-- [ ] Integrations page (Telegram, GitHub, repos, disconnect)
-- [ ] Settings (workspace name, members, auto-investigate toggle)
-- [ ] Empty states and error states on every page
+- [x] Setup page with all steps, live status, saved progress, copy-paste fixes for each failure. *Progress comes from `GET /api/workspace/setup`, computed from what is really connected, so it can't drift. Every job failure category has a fix text (`src/setup/failure-help.ts`), shown on Setup, Jobs and the issue page. Includes the read-only Postgres user SQL.*
+- [x] Overview page (`GET /api/workspace/overview`)
+- [x] Jobs page (cancel, retry, failure summary). *Filters by type and state, progress events per job, link to the GitHub run.*
+- [x] Integrations page (Telegram, GitHub, repos, disconnect)
+- [x] Settings (workspace name, members, auto-investigate toggle). *Members: owners create one-time invite links (7 days, only the hash stored), revoke them, and remove members (their sessions end at once).*
+- [x] Empty states and error states on every page
+
+*Checked locally: every new endpoint and page answered OK with the API and UI running (dummy settings, throwaway DB), and an invite link joined a second account as a member. Not checked in a browser by a person.*
 
 **Done when:** a new user can go from sign-up to a passing connection test using only the UI.
 
