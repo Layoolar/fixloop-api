@@ -1,0 +1,167 @@
+import { Router } from "express";
+import { z } from "zod";
+import type { AppDeps } from "../deps.js";
+import { auth, requireAuth } from "../auth/middleware.js";
+import { randomToken } from "../lib/crypto.js";
+import { audit } from "../lib/audit.js";
+import { badRequest, notFound } from "../lib/errors.js";
+import { createManualDraft, MAX_REPLY_CHARS, serializeDraft } from "../replies/service.js";
+import { startInvestigation } from "../tasks/investigate.js";
+import { serializeTask } from "../tasks/service.js";
+
+const STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened", "resolved", "closed"] as const;
+
+const listQuery = z.object({
+  status: z
+    .string()
+    .optional()
+    .transform((s) => (s ? s.split(",") : undefined))
+    .pipe(z.array(z.enum(STATUSES)).optional()),
+  limit: z.coerce.number().int().min(1).max(100).default(50),
+  before: z.coerce.date().optional(),
+});
+
+const patchBody = z
+  .object({
+    // Humans move issues to these; the working statuses are set by the system.
+    status: z.enum(["open", "resolved", "closed"]).optional(),
+    targetRepoId: z.string().max(100).nullable().optional(),
+  })
+  .strict();
+
+const investigateBody = z
+  .object({
+    requestId: z.string().min(8).max(100).optional(),
+    notes: z.string().max(2000).nullable().optional(),
+  })
+  .strict();
+
+const draftBody = z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS) }).strict();
+
+/** Inbox and issue detail (Plan §13). */
+export function issueRoutes(deps: AppDeps): Router {
+  const r = Router();
+  const { db, github } = deps;
+  r.use(requireAuth(db));
+
+  r.get("/", async (req, res) => {
+    const a = auth(req);
+    const q = listQuery.parse(req.query);
+    const issues = await db.issue.findMany({
+      where: {
+        workspaceId: a.workspaceId,
+        ...(q.status ? { status: { in: q.status } } : {}),
+        ...(q.before ? { updatedAt: { lt: q.before } } : {}),
+      },
+      orderBy: { updatedAt: "desc" },
+      take: q.limit,
+      include: {
+        conversation: { select: { endUserName: true, source: true, lastMessageAt: true } },
+        drafts: { where: { status: { in: ["draft", "send_failed"] } }, select: { id: true } },
+      },
+    });
+    const lastMessages = await Promise.all(
+      issues.map((i) =>
+        db.message.findFirst({ where: { conversationId: i.conversationId, workspaceId: a.workspaceId }, orderBy: { sentAt: "desc" }, select: { text: true, direction: true } }),
+      ),
+    );
+    res.json({
+      issues: issues.map((i, idx) => ({
+        id: i.id,
+        status: i.status,
+        category: i.category,
+        severity: i.severity,
+        summary: i.summary,
+        triageStatus: i.triageStatus,
+        endUserName: i.conversation.endUserName,
+        source: i.conversation.source,
+        lastMessage: lastMessages[idx] ? { text: lastMessages[idx]!.text.slice(0, 200), direction: lastMessages[idx]!.direction } : null,
+        pendingDrafts: i.drafts.length,
+        createdAt: i.createdAt,
+        updatedAt: i.updatedAt,
+      })),
+    });
+  });
+
+  r.get("/:id", async (req, res) => {
+    const a = auth(req);
+    const issue = await db.issue.findFirst({
+      where: { id: String(req.params.id), workspaceId: a.workspaceId },
+      include: { conversation: { include: { integration: { select: { botUsername: true, status: true } } } } },
+    });
+    if (!issue) throw notFound("Issue not found");
+    const [messages, tasks, drafts] = await Promise.all([
+      db.message.findMany({ where: { conversationId: issue.conversationId, workspaceId: a.workspaceId }, orderBy: { sentAt: "asc" }, take: 200 }),
+      db.task.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" }, include: { repository: { select: { fullName: true } } } }),
+      db.draftReply.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" } }),
+    ]);
+    const targetIds = [issue.id, ...tasks.map((t) => t.id), ...drafts.map((d) => d.id)];
+    const timeline = await db.auditEvent.findMany({
+      where: { workspaceId: a.workspaceId, targetId: { in: targetIds } },
+      orderBy: { createdAt: "asc" },
+      take: 300,
+    });
+    res.json({
+      issue: {
+        id: issue.id,
+        status: issue.status,
+        category: issue.category,
+        severity: issue.severity,
+        summary: issue.summary,
+        triage: issue.triage,
+        triageStatus: issue.triageStatus,
+        suggestedRepoId: issue.suggestedRepoId,
+        targetRepoId: issue.targetRepoId,
+        createdAt: issue.createdAt,
+        updatedAt: issue.updatedAt,
+      },
+      conversation: {
+        source: issue.conversation.source,
+        endUserName: issue.conversation.endUserName,
+        bot: issue.conversation.integration.botUsername,
+        botActive: issue.conversation.integration.status === "active",
+        messages: messages.map((m) => ({ id: m.id, direction: m.direction, text: m.text, attachments: m.attachments, sentAt: m.sentAt })),
+      },
+      tasks: tasks.map(serializeTask),
+      drafts: drafts.map(serializeDraft),
+      timeline: timeline.map((e) => ({ action: e.action, actorType: e.actorType, targetType: e.targetType, createdAt: e.createdAt, metadata: e.metadata })),
+    });
+  });
+
+  r.patch("/:id", async (req, res) => {
+    const a = auth(req);
+    const body = patchBody.parse(req.body);
+    const issue = await db.issue.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!issue) throw notFound("Issue not found");
+    if (body.targetRepoId) {
+      const repo = await db.repository.findFirst({ where: { id: body.targetRepoId, workspaceId: a.workspaceId } });
+      if (!repo) throw badRequest("Unknown repository");
+    }
+    const updated = await db.issue.update({ where: { id: issue.id }, data: body });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "issue.updated", targetType: "issue", targetId: issue.id, metadata: body });
+    res.json({ issue: { id: updated.id, status: updated.status, targetRepoId: updated.targetRepoId } });
+  });
+
+  r.post("/:id/investigate", async (req, res) => {
+    const a = auth(req);
+    const body = investigateBody.parse(req.body ?? {});
+    const { task, created } = await startInvestigation(db, github, {
+      workspaceId: a.workspaceId,
+      issueId: String(req.params.id),
+      actor: { type: "user", id: a.userId },
+      nonce: body.requestId ?? randomToken(12),
+      notes: body.notes,
+    });
+    res.status(created ? 201 : 200).json({ task: serializeTask(task), created });
+  });
+
+  // A human-written reply, e.g. when the investigation failed or wasn't needed.
+  r.post("/:id/drafts", async (req, res) => {
+    const a = auth(req);
+    const body = draftBody.parse(req.body);
+    const draft = await createManualDraft(db, a.workspaceId, String(req.params.id), body.body, a.userId);
+    res.status(201).json({ draft: serializeDraft(draft) });
+  });
+
+  return r;
+}

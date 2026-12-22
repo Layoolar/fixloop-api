@@ -18,6 +18,7 @@ import {
 } from "./contract.js";
 import type { OidcClaims } from "./oidc.js";
 import { CONNECTION_TEST_POLICY, FIX_POLICY, INVESTIGATE_POLICY } from "./prompts.js";
+import { onTaskCompleted } from "./outcomes.js";
 import { finishTask } from "./service.js";
 
 const JOB_TOKEN_PREFIX = "fljt_";
@@ -251,5 +252,6 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
   }
   const ok = await finishTask(db, task.id, ["running"], update, { type: "runner", id: ctx.attempt.githubRunId?.toString() });
   if (!ok) throw conflict("Task is no longer running", "invalid_state");
+  if (update.state === "completed") await onTaskCompleted(db, task.id);
   return { duplicate: false, state: update.state };
 }

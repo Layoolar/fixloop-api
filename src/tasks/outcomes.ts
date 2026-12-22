@@ -1,0 +1,58 @@
+import type { Db } from "../db.js";
+import { audit } from "../lib/audit.js";
+import { releaseIssue } from "./service.js";
+
+/**
+ * What a completed task means for the rest of the product (Plan §5.2 step 6, §5.3 step 5).
+ * Runs right after the runner's result is stored.
+ */
+export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
+  const task = await db.task.findUniqueOrThrow({ where: { id: taskId } });
+  const result = (task.result ?? {}) as Record<string, unknown>;
+
+  if (task.type === "connection_test") {
+    // The workflow ran, so the file is there.
+    await db.repository.update({ where: { id: task.repositoryId }, data: { workflowStatus: "present", lastCheckedAt: new Date() } });
+    return;
+  }
+  if (!task.issueId) return;
+
+  if (task.type === "investigate") {
+    const body = typeof result.draft_reply === "string" ? result.draft_reply.trim() : "";
+    if (!body) {
+      await releaseIssue(db, task.issueId);
+      return;
+    }
+    await db.$transaction(async (tx) => {
+      // An older machine-written draft nobody touched is replaced by the new one.
+      await tx.draftReply.updateMany({
+        where: { issueId: task.issueId!, status: "draft", taskId: { not: null } },
+        data: { status: "discarded" },
+      });
+      const draft = await tx.draftReply.create({
+        data: { workspaceId: task.workspaceId, issueId: task.issueId!, taskId: task.id, body: body.slice(0, 4000) },
+      });
+      await tx.issue.updateMany({
+        where: { id: task.issueId!, status: { in: ["investigating", "open"] } },
+        data: { status: "awaiting_approval" },
+      });
+      await audit(tx, {
+        workspaceId: task.workspaceId,
+        actorType: "system",
+        action: "draft.created",
+        targetType: "draft",
+        targetId: draft.id,
+        metadata: { taskId: task.id, issueId: task.issueId },
+      });
+    });
+    return;
+  }
+
+  if (task.type === "fix") {
+    if (task.prNumber) {
+      await db.issue.updateMany({ where: { id: task.issueId, status: { in: ["fix_in_progress", "open", "investigating"] } }, data: { status: "pr_opened" } });
+    } else {
+      await releaseIssue(db, task.issueId);
+    }
+  }
+}
