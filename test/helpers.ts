@@ -3,11 +3,19 @@ import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { getPrisma } from "../src/db.js";
 import type { AppDeps } from "../src/deps.js";
+import { BackgroundQueue } from "../src/jobs/queue.js";
+import { FakeTelegram } from "./fakes.js";
 
 export const db = getPrisma();
 
 export function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
-  return { db, config: loadConfig(), ...overrides } as AppDeps;
+  return {
+    db,
+    config: loadConfig(),
+    queue: new BackgroundQueue(),
+    telegram: new FakeTelegram(),
+    ...overrides,
+  };
 }
 
 export function makeApp(overrides: Partial<AppDeps> = {}) {

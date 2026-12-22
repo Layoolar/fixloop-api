@@ -40,14 +40,14 @@
 
 ## Phase 2: Telegram ingest (§10)
 
-- [ ] `POST /api/integrations/telegram`: validate the token with `getMe`, store it encrypted, `setWebhook` with a random `secret_token`
-- [ ] `DELETE /api/integrations/telegram/:id`: `deleteWebhook`, mark it removed
-- [ ] `POST /api/webhooks/telegram/:integrationId`: timing-safe secret header check
-- [ ] Dedupe by `(integrationId, update_id)`
-- [ ] Normalize into `Conversation` + `Message` (keep only the fields in §10)
-- [ ] Attach to the chat's open issue, or create a new `Issue`
-- [ ] Telegram client wrapper (`getMe`, `setWebhook`, `deleteWebhook`, `sendMessage`), with a fake for tests
-- [ ] Tests: bad secret → 401, duplicate update → stored once, new chat → new issue, follow-up message → same issue
+- [x] `POST /api/integrations/telegram`: validate the token with `getMe`, store it encrypted, `setWebhook` with a random `secret_token` (rolled back if the webhook can't be registered)
+- [x] `DELETE /api/integrations/telegram/:id`: `deleteWebhook`, mark it removed, wipe the stored token
+- [x] `POST /api/webhooks/telegram/:integrationId`: timing-safe secret header check
+- [x] Dedupe by `(integrationId, update_id)`, in the same transaction as the store, so a failed store can be retried
+- [x] Normalize into `Conversation` + `Message` (keep only the fields in §10)
+- [x] Attach to the chat's open issue, or create a new `Issue` (a `replied` issue goes back to `open` when the end user writes again)
+- [x] Telegram client wrapper (`getMe`, `setWebhook`, `deleteWebhook`, `sendMessage`), with a fake for tests; errors never include the token-bearing URL
+- [x] Tests: bad secret → 401, duplicate update → stored once, new chat → new issue, follow-up message → same issue, disconnect, cross-tenant
 
 **Done when:** a message sent to the test bot shows up as an issue in the DB.
 

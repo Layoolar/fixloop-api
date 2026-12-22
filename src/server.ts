@@ -3,6 +3,8 @@ import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { getPrisma } from "./db.js";
 import { logger } from "./lib/logger.js";
+import { createTelegramClient } from "./integrations/telegram/client.js";
+import { BackgroundQueue } from "./jobs/queue.js";
 
 function main() {
   let config;
@@ -14,7 +16,7 @@ function main() {
     process.exit(1);
   }
   const db = getPrisma();
-  const app = createApp({ db, config });
+  const app = createApp({ db, config, queue: new BackgroundQueue(), telegram: createTelegramClient() });
   const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "api listening"));
 
   const shutdown = () => {

@@ -5,6 +5,8 @@ import { errorHandler, notFound } from "./lib/errors.js";
 import { PRODUCT } from "./product.js";
 import { authRoutes, meRoutes } from "./routes/auth.js";
 import { workspaceRoutes } from "./routes/workspace.js";
+import { integrationRoutes } from "./routes/integrations.js";
+import { telegramWebhookRoutes } from "./routes/webhooks-telegram.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -38,6 +40,8 @@ export function createApp(deps: AppDeps) {
   app.use("/api/auth", authRoutes(deps));
   app.use("/api/me", meRoutes(deps));
   app.use("/api/workspace", workspaceRoutes(deps));
+  app.use("/api/integrations", integrationRoutes(deps));
+  app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
 
   app.use((_req, _res) => {
     throw notFound("Route not found");
