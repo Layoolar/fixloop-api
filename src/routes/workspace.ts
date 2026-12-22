@@ -5,7 +5,9 @@ import { audit } from "../lib/audit.js";
 import { randomToken, sha256 } from "../lib/crypto.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { auth, requireAuth, requireOwner } from "../auth/middleware.js";
+import { SESSION_COOKIE } from "../auth/session.js";
 import { setupStatus } from "../setup/status.js";
+import { deleteWorkspace } from "../workspace/delete.js";
 import { ACTIVE_STATES } from "../tasks/service.js";
 
 const patchBody = z
@@ -49,6 +51,17 @@ export function workspaceRoutes(deps: AppDeps): Router {
       metadata: { fields: Object.keys(body) },
     });
     res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate } });
+  });
+
+  // Deletes the workspace and all its data. The owner types the workspace name to confirm.
+  r.delete("/", async (req, res) => {
+    const a = requireOwner(req);
+    const { confirmName } = z.object({ confirmName: z.string().max(100) }).strict().parse(req.body ?? {});
+    const ws = await db.workspace.findUniqueOrThrow({ where: { id: a.workspaceId } });
+    if (confirmName.trim() !== ws.name) throw badRequest("Type the workspace name exactly to confirm", "confirm_mismatch");
+    await deleteWorkspace(deps, ws.id);
+    res.clearCookie(SESSION_COOKIE, { path: "/" });
+    res.json({ ok: true });
   });
 
   r.get("/activity", async (req, res) => {

@@ -4,6 +4,7 @@ import type { Db } from "./db.js";
 import type { GitHubApi } from "./integrations/github/client.js";
 import type { TelegramApi } from "./integrations/telegram/client.js";
 import type { BackgroundQueue } from "./jobs/queue.js";
+import type { RateLimiter } from "./lib/rate-limit.js";
 import type { OidcVerifier } from "./tasks/oidc.js";
 
 /**
@@ -25,4 +26,6 @@ export interface AppDeps {
   onTaskFinished?: (taskId: string) => void;
   /** Extra handling for verified GitHub webhook events (tasks already handle workflow_run). */
   onGitHubEvent?: (event: string, payload: Record<string, unknown>, installation: GitHubInstallation) => Promise<void>;
+  /** Shared request counter; tests pass their own. */
+  rateLimiter?: RateLimiter;
 }

@@ -167,15 +167,15 @@
 
 ## Phase 10: Hardening
 
-- [ ] Cross-tenant test suite across every route and runner endpoint
-- [ ] Secret redaction tests (logs, events, results, PR body)
-- [ ] Prompt-injection review: support text, repo files and DB values cannot change tools, permissions or approval
-- [ ] Rate limits on auth, webhooks and runner endpoints
-- [ ] Size limits enforced on every input
-- [ ] Dependency review; third-party actions pinned to SHAs
-- [ ] Retention: delete a workspace's data on request
+- [x] Cross-tenant test suite across every route and runner endpoint
+- [x] Secret redaction tests (logs, events, results, PR body). *Fixed two gaps found by the tests: top-level secret fields in logs, and test output in fix results.*
+- [x] Prompt-injection review: support text, repo files and DB values cannot change tools, permissions or approval. *Also capped turns and timeout in the Action itself.*
+- [x] Rate limits on auth, webhooks and runner endpoints
+- [x] Size limits enforced on every input
+- [x] Dependency review; third-party actions pinned to SHAs
+- [x] Retention: delete a workspace's data on request (Settings → Delete workspace)
 
-**Done when:** all security tests pass and the review notes are written into the PR.
+**Done when:** all security tests pass and the review notes are written into the PR. *Notes are in `docs/Security-Review.md` (no PR yet: nothing is pushed).*
 
 ---
 

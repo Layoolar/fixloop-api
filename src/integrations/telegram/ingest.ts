@@ -16,10 +16,11 @@ const fileRef = z.object({ file_id: z.string().max(256) });
 const messageSchema = z.object({
   message_id: z.number(),
   date: z.number(),
-  chat: z.object({ id: z.number(), type: z.string() }),
+  chat: z.object({ id: z.number(), type: z.string().max(32) }),
   from: userSchema.optional(),
-  text: z.string().optional(),
-  caption: z.string().optional(),
+  // Cut, not rejected: a rejected update would make Telegram retry it forever.
+  text: z.string().transform((s) => s.slice(0, MAX_MESSAGE_CHARS)).optional(),
+  caption: z.string().transform((s) => s.slice(0, MAX_MESSAGE_CHARS)).optional(),
   photo: z.array(fileRef).optional(),
   document: fileRef.optional(),
   voice: fileRef.optional(),

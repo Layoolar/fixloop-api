@@ -1,7 +1,9 @@
 import cookieParser from "cookie-parser";
 import express from "express";
 import type { AppDeps } from "./deps.js";
+import { sha256 } from "./lib/crypto.js";
 import { errorHandler, notFound } from "./lib/errors.js";
+import { RateLimiter, rateLimit } from "./lib/rate-limit.js";
 import { PRODUCT } from "./product.js";
 import { authRoutes, meRoutes } from "./routes/auth.js";
 import { workspaceRoutes } from "./routes/workspace.js";
@@ -44,6 +46,34 @@ export function createApp(deps: AppDeps) {
   app.get("/health", (_req, res) => {
     res.json({ ok: true, service: `${PRODUCT.slug}-api` });
   });
+
+  // Rate limits (Plan §15). Keys are an IP, a lowercase email or a token hash, never a raw secret.
+  const limiter = deps.rateLimiter ?? new RateLimiter();
+  const on = deps.config.RATE_LIMIT_ENABLED;
+  const MIN = 60_000;
+  const bearerHash = (req: express.Request) => {
+    const h = req.headers.authorization;
+    return typeof h === "string" && h.length > 10 ? sha256(h).slice(0, 32) : undefined;
+  };
+  app.use("/api", rateLimit(limiter, on, { name: "api", max: 600, windowMs: MIN }));
+  app.use(
+    "/api/auth",
+    rateLimit(
+      limiter,
+      on,
+      { name: "auth", max: 30, windowMs: MIN },
+      {
+        name: "login-email",
+        max: 10,
+        windowMs: 15 * MIN,
+        perIp: false,
+        key: (req) => (req.path === "/login" && typeof req.body?.email === "string" ? req.body.email.trim().toLowerCase().slice(0, 254) : undefined),
+      },
+    ),
+  );
+  app.use("/api/webhooks", rateLimit(limiter, on, { name: "webhooks", max: 1200, windowMs: MIN }));
+  // GitHub-hosted runners share IP ranges across customers, so runner calls count per token.
+  app.use("/api/agent", rateLimit(limiter, on, { name: "agent", max: 240, windowMs: MIN, perIp: false, key: bearerHash }));
 
   app.use("/api/auth", authRoutes(deps));
   app.use("/api/me", meRoutes(deps));

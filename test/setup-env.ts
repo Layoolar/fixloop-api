@@ -17,6 +17,8 @@ const defaults: Record<string, string> = {
   GITHUB_APP_CLIENT_SECRET: "test-client-secret",
   GITHUB_WEBHOOK_SECRET: "test-webhook-secret",
   OIDC_AUDIENCE: "https://api.test.local",
+  // Every test request comes from one IP; the rate-limit tests turn this back on for their app.
+  RATE_LIMIT_ENABLED: "false",
 };
 
 // Always override, so a developer's real .env secrets are never used by tests.

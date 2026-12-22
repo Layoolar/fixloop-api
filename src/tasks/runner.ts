@@ -4,7 +4,7 @@ import type { Db } from "../db.js";
 import { audit } from "../lib/audit.js";
 import { randomToken, sha256 } from "../lib/crypto.js";
 import { conflict, forbidden, HttpError, unauthorized } from "../lib/errors.js";
-import { redactAndBound } from "../lib/redact.js";
+import { redactAndBound, redactDeep } from "../lib/redact.js";
 import { PRODUCT } from "../product.js";
 import {
   CONTRACT_VERSION,
@@ -225,7 +225,9 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
         `Result does not match the ${task.type} schema: ${parsed.error.issues.slice(0, 5).map((i) => i.path.join(".")).join(", ")}`,
       );
     }
-    const result = parsed.data as Prisma.InputJsonValue;
+    // The Action redacts before sending; this second pass means a runner that forgets can't store a secret.
+    // URLs (PR links) and SQL text survive: the patterns only match secret shapes.
+    const result = redactDeep(parsed.data) as Prisma.InputJsonValue;
     update = { state: "completed", result };
     if (task.type === "fix") {
       const fix = parsed.data as z.infer<typeof fixResult>;

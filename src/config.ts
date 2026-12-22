@@ -37,6 +37,11 @@ const schema = z.object({
   GITHUB_APP_CLIENT_SECRET: z.string().min(1),
   GITHUB_WEBHOOK_SECRET: z.string().min(16, "use at least 16 characters"),
   OIDC_AUDIENCE: z.string().min(1),
+  // Per-IP request limits (in memory, per API instance). Only tests turn this off.
+  RATE_LIMIT_ENABLED: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((s) => s === "true"),
   // The Fixloop Action pinned to a commit SHA, shown in the workflow file on the Setup page.
   ACTION_REF: z
     .string()

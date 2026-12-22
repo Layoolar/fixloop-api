@@ -512,6 +512,7 @@ Each repo ships a `.env.example` with names and descriptions only. The API refus
 - **Runner start-up** takes about 1–3 minutes per job.
 - **Tests in fix jobs run the customer's own test command with network access.** The agent can add or change test files, and they run with a clean environment (no Anthropic key, GitHub token or DB URL). Anyone who can change the repo's tests can already do this; the PR shows every change for review.
 - **Files changed by the install step** (e.g. a lockfile rewritten by `npm install`) end up in the PR. Use a lockfile-respecting install (`npm ci`) to avoid it.
+- **Rate limits are kept in memory per API instance.** Move them to a shared store before running more than one instance.
 - **Fix PRs need the repo setting** "Allow GitHub Actions to create and approve pull requests".
 
 ---
