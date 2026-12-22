@@ -22,7 +22,7 @@
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:deploy": "prisma migrate deploy",
-    "db:test:reset": "node scripts/reset-test-db.mjs",
+    "db:test:migrate": "node scripts/reset-test-db.mjs",
     "postinstall": "prisma generate"
   },
   "dependencies": {

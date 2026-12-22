@@ -25,7 +25,7 @@ pnpm dev                      # http://localhost:4000/health
 Tests need a disposable Postgres database in `TEST_DATABASE_URL`. External services (Telegram, GitHub, Anthropic) are faked.
 
 ```bash
-pnpm db:test:reset            # push the schema into the test DB (wipes it)
+pnpm db:test:migrate          # apply migrations to the test DB (non-destructive)
 pnpm test
 pnpm typecheck
 pnpm lint

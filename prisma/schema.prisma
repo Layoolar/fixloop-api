@@ -1,4 +1,7 @@
-// Fixloop control-plane schema. Every customer-owned table carries workspaceId.
+// Fixloop control-plane schema (Plan §11).
+// Rule: every customer-owned table carries workspaceId, and every query filters by it.
+// Model API keys are never stored anywhere in this schema.
+
 generator client {
   provider = "prisma-client-js"
 }
@@ -6,4 +9,397 @@ generator client {
 datasource db {
   provider = "postgresql"
   url      = env("DATABASE_URL")
+}
+
+// ---------- Tenancy and auth ----------
+
+model Workspace {
+  id               String   @id @default(cuid())
+  name             String
+  autoInvestigate  Boolean  @default(true)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  memberships   Membership[]
+  telegram      TelegramIntegration[]
+  conversations Conversation[]
+  messages      Message[]
+  issues        Issue[]
+  installations GitHubInstallation[]
+  repositories  Repository[]
+  tasks         Task[]
+  drafts        DraftReply[]
+  auditEvents   AuditEvent[]
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime @default(now())
+
+  memberships Membership[]
+  sessions    Session[]
+}
+
+enum Role {
+  owner
+  member
+}
+
+model Membership {
+  id          String    @id @default(cuid())
+  userId      String
+  workspaceId String
+  role        Role      @default(member)
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, workspaceId])
+  @@index([workspaceId])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  userId    String
+  tokenHash String   @unique
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ---------- Telegram ----------
+
+enum IntegrationStatus {
+  active
+  removed
+  error
+}
+
+model TelegramIntegration {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  botId             String
+  botUsername       String
+  botTokenEnc       String
+  webhookSecretHash String
+  status            IntegrationStatus @default(active)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations     Conversation[]
+
+  @@index([workspaceId])
+}
+
+model Conversation {
+  id             String              @id @default(cuid())
+  workspaceId    String
+  source         String              @default("telegram")
+  integrationId  String
+  externalChatId String
+  endUserRef     String?
+  endUserName    String?
+  lastMessageAt  DateTime            @default(now())
+  createdAt      DateTime            @default(now())
+  workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integration    TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  messages       Message[]
+  issues         Issue[]
+
+  @@unique([integrationId, externalChatId])
+  @@index([workspaceId])
+}
+
+enum MessageDirection {
+  inbound
+  outbound
+}
+
+model Message {
+  id                String           @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  direction         MessageDirection
+  externalMessageId String?
+  text              String
+  attachments       Json?
+  sentAt            DateTime
+  idempotencyKey    String           @unique
+  createdAt         DateTime         @default(now())
+  workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversation      Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([conversationId, sentAt])
+}
+
+// ---------- Issues ----------
+
+enum IssueStatus {
+  open
+  investigating
+  awaiting_approval
+  replied
+  fix_in_progress
+  pr_opened
+  resolved
+  closed
+}
+
+enum TriageStatus {
+  pending
+  ok
+  needs_review
+  failed
+}
+
+model Issue {
+  id              String       @id @default(cuid())
+  workspaceId     String
+  conversationId  String
+  status          IssueStatus  @default(open)
+  category        String?
+  severity        String?
+  summary         String?
+  triage          Json?
+  triageStatus    TriageStatus @default(pending)
+  suggestedRepoId String?
+  targetRepoId    String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+  workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  tasks           Task[]
+  drafts          DraftReply[]
+
+  @@index([workspaceId, status])
+  @@index([conversationId])
+}
+
+// ---------- GitHub ----------
+
+enum InstallationStatus {
+  active
+  suspended
+  removed
+}
+
+model GitHubInstallation {
+  id             String             @id @default(cuid())
+  workspaceId    String
+  installationId BigInt             @unique
+  accountId      BigInt
+  accountLogin   String
+  accountType    String
+  status         InstallationStatus @default(active)
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+  workspace      Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  repositories   Repository[]
+
+  @@index([workspaceId])
+}
+
+enum WorkflowStatus {
+  unknown
+  missing
+  present
+}
+
+model Repository {
+  id                  String             @id @default(cuid())
+  workspaceId         String
+  installationRef     String
+  githubRepoId        BigInt
+  fullName            String
+  defaultBranch       String
+  private             Boolean            @default(true)
+  description         String?
+  isInvestigationHome Boolean            @default(false)
+  enabled             Boolean            @default(true)
+  workflowStatus      WorkflowStatus     @default(unknown)
+  lastCheckedAt       DateTime?
+  createdAt           DateTime           @default(now())
+  updatedAt           DateTime           @updatedAt
+  workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  installation        GitHubInstallation @relation(fields: [installationRef], references: [id], onDelete: Cascade)
+  tasks               Task[]
+
+  @@unique([installationRef, githubRepoId])
+  @@index([workspaceId])
+}
+
+// ---------- Tasks ----------
+
+enum TaskType {
+  investigate
+  fix
+  connection_test
+}
+
+enum TaskMode {
+  investigate
+  fix
+}
+
+enum TaskState {
+  created
+  dispatched
+  running
+  completed
+  failed
+  cancelled
+  expired
+}
+
+enum PrStatus {
+  not_created
+  open
+  closed
+  merged
+}
+
+model Task {
+  id              String        @id @default(cuid())
+  workspaceId     String
+  issueId         String?
+  repositoryId    String
+  type            TaskType
+  mode            TaskMode
+  state           TaskState     @default(created)
+  instructions    Json
+  baseBranch      String
+  parentTaskId    String?
+  createdByUserId String?
+  idempotencyKey  String        @unique
+  result          Json?
+  failureCategory String?
+  failureSummary  String?
+  prNumber        Int?
+  prUrl           String?
+  prBranch        String?
+  prStatus        PrStatus      @default(not_created)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  dispatchedAt    DateTime?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue           Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  repository      Repository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  parent          Task?         @relation("TaskFollowUp", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  followUps       Task[]        @relation("TaskFollowUp")
+  attempts        TaskAttempt[]
+  events          TaskEvent[]
+  drafts          DraftReply[]
+
+  @@index([workspaceId, state])
+  @@index([issueId])
+}
+
+enum AttemptState {
+  dispatched
+  running
+  finished
+  superseded
+  expired
+}
+
+model TaskAttempt {
+  id                String       @id @default(cuid())
+  taskId            String
+  number            Int
+  state             AttemptState @default(dispatched)
+  githubRunId       BigInt?
+  githubRunUrl      String?
+  jobTokenHash      String?      @unique
+  jobTokenExpiresAt DateTime?
+  dispatchedAt      DateTime     @default(now())
+  claimedAt         DateTime?
+  finishedAt        DateTime?
+  task              Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  events            TaskEvent[]
+
+  @@unique([taskId, number])
+}
+
+model TaskEvent {
+  id        String       @id @default(cuid())
+  taskId    String
+  attemptId String?
+  type      String
+  message   String
+  createdAt DateTime     @default(now())
+  task      Task         @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  attempt   TaskAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([taskId, createdAt])
+}
+
+// ---------- Replies ----------
+
+enum DraftStatus {
+  draft
+  approved
+  sent
+  discarded
+  send_failed
+}
+
+model DraftReply {
+  id                String      @id @default(cuid())
+  workspaceId       String
+  issueId           String
+  taskId            String?
+  body              String
+  status            DraftStatus @default(draft)
+  approvedByUserId  String?
+  sendError         String?
+  sentAt            DateTime?
+  externalMessageId String?
+  createdAt         DateTime    @default(now())
+  updatedAt         DateTime    @updatedAt
+  workspace         Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue             Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  task              Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId])
+  @@index([issueId])
+}
+
+// ---------- Webhook dedupe and audit ----------
+
+model WebhookDelivery {
+  id         String   @id @default(cuid())
+  source     String
+  deliveryId String
+  receivedAt DateTime @default(now())
+
+  @@unique([source, deliveryId])
+}
+
+enum ActorType {
+  user
+  system
+  runner
+}
+
+model AuditEvent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  actorType   ActorType
+  actorId     String?
+  action      String
+  targetType  String?
+  targetId    String?
+  metadata    Json?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
 }

@@ -24,15 +24,15 @@
 
 ## Phase 1: API core
 
-- [ ] Config loader validates all env vars with zod; the API refuses to start when one is missing or malformed (§16)
-- [ ] Logger (pino) with redaction, plus a shared `redact()` helper for free text
-- [ ] AES-256-GCM `encrypt` / `decrypt` helpers, and SHA-256 helpers for tokens and secrets
-- [ ] Prisma schema for every model in §11; first migration
-- [ ] Sign up (creates a workspace and owner), log in, log out, `GET /api/me`; hashed session tokens in httpOnly cookies
-- [ ] Workspace guard middleware: every route gets `workspaceId` from the session, never from the client
-- [ ] `AuditEvent` writer helper
-- [ ] Error format `{error: {code, message}}`, with no stack traces in responses
-- [ ] Tests: auth flows, a cross-tenant read attempt is blocked, the config validator
+- [x] Config loader validates all env vars with zod; the API refuses to start when one is missing or malformed (§16)
+- [x] Logger (pino) with redaction, plus a shared `redact()` helper for free text
+- [x] AES-256-GCM `encrypt` / `decrypt` helpers, and SHA-256 helpers for tokens and secrets (plus signed short-lived `state`)
+- [x] Prisma schema for every model in §11; first migration
+- [x] Sign up (creates a workspace and owner), log in, log out, `GET /api/me`; hashed session tokens in httpOnly cookies
+- [x] Workspace guard middleware: every route gets `workspaceId` from the session, never from the client
+- [x] `AuditEvent` writer helper. *Also added `GET/PATCH /api/workspace` and `GET /api/workspace/activity` (needed for Settings and Overview).*
+- [x] Error format `{error: {code, message}}`, with no stack traces in responses
+- [x] Tests: auth flows, a cross-tenant read attempt is blocked, the config validator. *Note: tests use `TEST_DATABASE_URL`. Run `pnpm db:test:migrate` first; it applies migrations without deleting data.*
 
 **Done when:** two workspaces exist and neither can read the other's data through any route.
 

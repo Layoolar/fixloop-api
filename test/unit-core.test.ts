@@ -1,0 +1,77 @@
+import { describe, expect, it } from "vitest";
+import { loadConfig } from "../src/config.js";
+import { decrypt, encrypt, signState, verifyState } from "../src/lib/crypto.js";
+import { redact, redactAndBound } from "../src/lib/redact.js";
+
+describe("config", () => {
+  it("loads the test environment", () => {
+    expect(loadConfig().TRIAGE_MODEL).toBe("claude-haiku-5-5");
+  });
+
+  it("reports missing and malformed variables by name, without values", () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, ENCRYPTION_KEY: "c2hvcnQ=", PUBLIC_API_URL: "not a url" };
+    delete env.GITHUB_WEBHOOK_SECRET;
+    let message = "";
+    try {
+      loadConfig(env);
+    } catch (e) {
+      message = (e as Error).message;
+    }
+    expect(message).toContain("ENCRYPTION_KEY");
+    expect(message).toContain("PUBLIC_API_URL");
+    expect(message).toContain("GITHUB_WEBHOOK_SECRET");
+    expect(message).not.toContain("c2hvcnQ=");
+  });
+
+  it("requires a GitHub private key in production", () => {
+    expect(() => loadConfig({ ...process.env, NODE_ENV: "production", GITHUB_APP_PRIVATE_KEY: "" })).toThrow(
+      /GITHUB_APP_PRIVATE_KEY/,
+    );
+  });
+});
+
+describe("crypto", () => {
+  it("round-trips encryption with a random IV", () => {
+    const a = encrypt("123456:secret-bot-token");
+    const b = encrypt("123456:secret-bot-token");
+    expect(a).not.toBe(b);
+    expect(a).not.toContain("secret");
+    expect(decrypt(a)).toBe("123456:secret-bot-token");
+  });
+
+  it("detects tampering", () => {
+    const parts = encrypt("hello").split(".");
+    parts[3] = Buffer.from("tampered").toString("base64url");
+    expect(() => decrypt(parts.join("."))).toThrow();
+  });
+
+  it("signs and verifies state, rejecting tampered or expired values", () => {
+    const s = signState({ workspaceId: "w1" }, 60);
+    expect(verifyState<{ workspaceId: string }>(s)?.workspaceId).toBe("w1");
+    const [body] = s.split(".");
+    expect(verifyState(`${body}.AAAA`)).toBeNull();
+    expect(verifyState(signState({ x: 1 }, -10))).toBeNull();
+  });
+});
+
+describe("redact", () => {
+  it("removes common secrets", () => {
+    const text = [
+      "key sk-ant-api03-abcdefghijklmnopqrstuvwxyz",
+      "gh ghp_abcdefghijklmnopqrstuvwxyz0123",
+      "bot 1234567890:AAHabcdefghijklmnopqrstuvwxyz012345",
+      "db postgres://reader:hunter2@db.example.com:5432/app",
+      "password=hunter2",
+      "Authorization: Bearer abcdefghijklmnopqrstuvwxyz",
+    ].join("\n");
+    const out = redact(text);
+    for (const leaked of ["abcdefghijklmnopqrstuvwxyz", "hunter2", "AAHabcdefghijklmnop"]) {
+      expect(out).not.toContain(leaked);
+    }
+    expect(out).toContain("reader:[REDACTED]@db.example.com");
+  });
+
+  it("bounds length", () => {
+    expect(redactAndBound("a".repeat(50), 10)).toBe(`${"a".repeat(10)}…[truncated]`);
+  });
+});
