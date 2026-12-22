@@ -1,0 +1,29 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+src/generated/
+
+# env and secrets (never commit)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# logs and OS files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# editor
+.vscode/
+.idea/
+
+# test output
+coverage/
+
+# never commit (Maverick Postman collection)
+coll.json
