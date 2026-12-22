@@ -181,14 +181,16 @@
 
 ## Phase 11: Customer docs (in `fixloop-frontend` or a docs site)
 
-- [ ] Getting started
-- [ ] GitHub App: what it can access and why (no Contents permission)
-- [ ] GitHub Actions setup: workflow file, secrets, repo setting, `.fixloop.yml`, pinning and upgrading
-- [ ] Read-only Postgres user: SQL to create one
-- [ ] Security and data: the trust table from §2, written for customers
-- [ ] FAQ
-- [ ] Troubleshooting (each failure in §5.1 and §12)
-- [ ] Terms and acceptable use, marked **Draft: requires legal review**
+*Public pages at `/docs` in `fixloop-frontend` (content in `src/content/docs.tsx`); linked from the app header and the login page.*
+
+- [x] Getting started
+- [x] GitHub App: what it can access and why (no Contents permission)
+- [x] GitHub Actions setup: workflow file, secrets, repo setting, `.fixloop.yml`, pinning and upgrading
+- [x] Read-only Postgres user: SQL to create one
+- [x] Security and data: the trust table from §2, written for customers
+- [x] FAQ
+- [x] Troubleshooting (each failure in §5.1 and §12)
+- [x] Terms and acceptable use, marked **Draft: requires legal review**
 
 **Done when:** every claim in the docs matches the shipped behaviour.
 
