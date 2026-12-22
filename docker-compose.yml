@@ -1,0 +1,18 @@
+# Local development Postgres. Optional: any Postgres 14+ works via DATABASE_URL.
+# Start: docker compose up -d
+# Then set in .env:
+#   DATABASE_URL=postgresql://fixloop:fixloop@localhost:55432/fixloop
+#   TEST_DATABASE_URL=postgresql://fixloop:fixloop@localhost:55432/fixloop_test
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: fixloop
+      POSTGRES_PASSWORD: fixloop
+      POSTGRES_DB: fixloop
+    ports:
+      - "55432:5432"
+    volumes:
+      - fixloop-pg:/var/lib/postgresql/data
+volumes:
+  fixloop-pg:

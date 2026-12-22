@@ -1,0 +1,215 @@
+# Fixloop: Build Checklist
+
+> Initial version, 2026-12-22. Design details live in [Plan.md](Plan.md); section numbers (§) point there.
+> Tick a box only when the item works and has tests. A mock or scaffold does not count.
+> Add a short note after an item if it changed from the plan.
+
+**Order:** Phases 0–7 give **Milestone A** (ticket → triage → investigate → draft → approve → send). Phase 8 gives **Milestone B** (fix → PR). Everything after that is onboarding, hardening and beta readiness.
+
+---
+
+## Phase 0: Foundations
+
+- [x] Plan and checklist written (`docs/`)
+- [x] `fixloop-api` scaffold: Express 5 + TypeScript + Prisma + Postgres, Vitest + Supertest, ESLint, `.env.example`, `.gitignore`, README with run steps. *Note: Prisma 6.19, not 7, because Prisma 7 refuses Node 23. pnpm instead of npm, because npm 10.9 crashes resolving Vitest 4's peer dependencies.*
+- [x] `fixloop-actions` scaffold: TypeScript Action, `action.yml`, bundled `dist/`, Vitest, README. *Note: composite action, because the Agent SDK's native binary can't be bundled (Plan §8.4).*
+- [x] `fixloop-frontend` scaffold: Next.js 16 (App Router) + Tailwind 4 + TypeScript, `/api/*` rewrite to the API
+- [x] Product name kept in one constant per repo
+- [x] Local dev Postgres instructions (docker-compose file + plain `DATABASE_URL` option)
+- [x] `pnpm test`, `pnpm lint` and `pnpm typecheck` pass in all three repos (frontend `test` = typecheck + lint for now)
+
+**Done when:** all three repos install, build and run an empty test suite.
+
+---
+
+## Phase 1: API core
+
+- [ ] Config loader validates all env vars with zod; the API refuses to start when one is missing or malformed (§16)
+- [ ] Logger (pino) with redaction, plus a shared `redact()` helper for free text
+- [ ] AES-256-GCM `encrypt` / `decrypt` helpers, and SHA-256 helpers for tokens and secrets
+- [ ] Prisma schema for every model in §11; first migration
+- [ ] Sign up (creates a workspace and owner), log in, log out, `GET /api/me`; hashed session tokens in httpOnly cookies
+- [ ] Workspace guard middleware: every route gets `workspaceId` from the session, never from the client
+- [ ] `AuditEvent` writer helper
+- [ ] Error format `{error: {code, message}}`, with no stack traces in responses
+- [ ] Tests: auth flows, a cross-tenant read attempt is blocked, the config validator
+
+**Done when:** two workspaces exist and neither can read the other's data through any route.
+
+---
+
+## Phase 2: Telegram ingest (§10)
+
+- [ ] `POST /api/integrations/telegram`: validate the token with `getMe`, store it encrypted, `setWebhook` with a random `secret_token`
+- [ ] `DELETE /api/integrations/telegram/:id`: `deleteWebhook`, mark it removed
+- [ ] `POST /api/webhooks/telegram/:integrationId`: timing-safe secret header check
+- [ ] Dedupe by `(integrationId, update_id)`
+- [ ] Normalize into `Conversation` + `Message` (keep only the fields in §10)
+- [ ] Attach to the chat's open issue, or create a new `Issue`
+- [ ] Telegram client wrapper (`getMe`, `setWebhook`, `deleteWebhook`, `sendMessage`), with a fake for tests
+- [ ] Tests: bad secret → 401, duplicate update → stored once, new chat → new issue, follow-up message → same issue
+
+**Done when:** a message sent to the test bot shows up as an issue in the DB.
+
+---
+
+## Phase 3: Triage (§5.2 step 3)
+
+- [ ] Triage service: one structured-output call to `TRIAGE_MODEL`, given the last N messages and the repo descriptions
+- [ ] Zod schema: category, severity, summary, needs_investigation, needs_code_change, suggested_repo_id, confidence, reasoning_summary, suggested_next_step
+- [ ] Invalid output or an API error → `triageStatus = needs_review` or `failed`; never guess
+- [ ] Runs async after ingest (an in-process queue is fine for the MVP), and re-runs on new messages when the issue is still open
+- [ ] Prompt labels message text as untrusted data
+- [ ] Tests: valid output is stored, invalid output → needs_review, prompt-injection text does not change the schema or the routing rules
+
+**Done when:** a new Telegram message produces a triaged issue with a structured result.
+
+---
+
+## Phase 4: GitHub App and repos (§9)
+
+- [ ] GitHub client: app JWT (RS256), installation tokens in memory only, fake for tests
+- [ ] `GET /api/github/install-url` with a signed, short-lived `state`
+- [ ] `GET /api/github/callback`: OAuth code exchange, then `GET /user/installations` confirms ownership, then link to the workspace; discard the user token
+- [ ] Sync installation repos (`GET /installation/repositories`) into `Repository`
+- [ ] `PATCH /api/github/repositories/:id`: description, `isInvestigationHome` (only one per workspace), enabled
+- [ ] `POST /api/github/repositories/:id/check`: is `fixloop.yml` present? (Actions API)
+- [ ] `POST /api/webhooks/github`: HMAC check, dedupe by delivery ID
+- [ ] Handle `installation` (created / deleted / suspend / unsuspend) and `installation_repositories` (added / removed)
+- [ ] `DELETE /api/github/installations/:id`: delete the installation through the API, disable repos, cancel active tasks
+- [ ] Tests: bad signature → 401, duplicate delivery ignored, a forged installation ID in the callback is rejected, uninstall disables repos
+
+**Done when:** a test GitHub account installs the app on one repo and Fixloop lists it correctly.
+
+---
+
+## Phase 5: Tasks, dispatch and runner auth (§6, §12)
+
+- [ ] Task service: create with an idempotency key, state machine with guarded transitions, audit events
+- [ ] Dispatch through `POST /repos/{o}/{r}/actions/workflows/fixloop.yml/dispatches` with `task_id`, `attempt`, `mode`
+- [ ] `POST /api/agent/exchange`: verify the GitHub OIDC JWT (JWKS, issuer, audience, expiry) and every claim check in §6; bind `run_id`; issue a hashed 45-minute job token
+- [ ] `GET /api/agent/tasks/:id`: task payload (conversation marked as untrusted data, instructions, system policy, output schema, limits)
+- [ ] `POST /api/agent/tasks/:id/events`: bounded and redacted
+- [ ] `POST /api/agent/tasks/:id/result`: zod-validated, idempotent per attempt; a result from an old attempt gets 409
+- [ ] Sweeper: expire unclaimed tasks (10 minutes) and overdue tasks
+- [ ] `workflow_run` webhook → task `failed` with category `run_failed_before_report` when no result arrived
+- [ ] Cancel and retry (retry = new attempt and new dispatch)
+- [ ] Auto-investigate after triage when `needs_investigation` is true and the setting is on
+- [ ] Tests: OIDC with the wrong repo, owner, event or workflow → 403; expired, reused or cross-tenant job token → 401/403; duplicate result → no-op; old attempt → 409; expiry sweeper
+
+**Done when:** Fixloop dispatches a real workflow and a fake runner (test script) can exchange, fetch, post events and finish the task.
+
+---
+
+## Phase 6: Action, investigate mode (§8.4, §8.5)
+
+- [ ] `action.yml` with the inputs from §8.2; secrets masked
+- [ ] Workflow template `templates/fixloop.yml` (two jobs, SHA-pinned, `persist-credentials: false`)
+- [ ] `.fixloop.yml` loader with zod and defaults
+- [ ] OIDC exchange, fetch task, post events and result (with bounded retries)
+- [ ] Verify the Agent SDK's current options against the installed version (tool allow-list, permission mode, hooks or `canUseTool`, in-process MCP tools, turn limits) and record the findings in the action README
+- [ ] Path guard: deny outside the checkout, `.git/**`, `.env*` and key files
+- [ ] `describe_schema` tool
+- [ ] `sql_query` tool: single-SELECT parser, allowed tables, `BEGIN READ ONLY` + `statement_timeout`, row limit, column redaction
+- [ ] Investigation prompt built from the task payload; output validated against the schema; invalid output → `needs_review` result
+- [ ] `connection_test` task type: OIDC works, Anthropic key works, `SELECT 1` works
+- [ ] Child processes get a scrubbed env; bundled `dist/` checked in
+- [ ] Tests: the SQL guard rejects INSERT, UPDATE, DELETE, DDL, multiple statements and functions with side effects; path guard; redaction; result size limits
+
+**Done when:** an investigate task on the demo repo returns a real diagnosis and a draft reply.
+
+---
+
+## Phase 7: Draft reply, approve and send + minimal UI
+
+- [ ] Investigation result → `DraftReply` (status `draft`); issue → `awaiting_approval`
+- [ ] `PATCH /api/drafts/:id`, `POST /api/drafts/:id/approve` (sends through Telegram as a reply to the original message), `POST /api/drafts/:id/discard`
+- [ ] Send failures → `send_failed` with a safe error; retry allowed
+- [ ] Every approval and send is audited
+- [ ] Frontend pages: log in / sign up, minimal setup (Telegram token, GitHub install, repo description and investigation home, workflow file to copy, test connection), inbox, issue detail (conversation, triage, timeline, facts vs hypotheses, draft editor with Approve & send)
+- [ ] Tests: only workspace members can approve, double-approve sends once, a discarded draft cannot be sent
+
+**Done when (Milestone A):** a Telegram message to the test bot → triage → investigate job in the demo repo → draft in Fixloop → approve → the reply arrives in Telegram.
+
+---
+
+## Phase 8: Fix → PR (§5.3, §8.6)
+
+- [ ] `POST /api/issues/:id/fix` (repo picker, notes); follow-up tasks link to the parent via `parentTaskId`
+- [ ] Action fix mode: `install`, then the agent with edit tools and `run_tests`; no shell, web or DB
+- [ ] Fix mode fails if `database-url` is passed
+- [ ] Post-run checks: empty diff → `no_change`; protected path → `scope_violation`; secret scan
+- [ ] Branch `fixloop/<taskShortId>-<slug>`, with a suffix if it already exists; never the default branch
+- [ ] Push with the token for that command only; open the PR (draft when tests fail or don't run) with the required body text
+- [ ] Result with `files_changed`, tests and pr → Fixloop; issue → `pr_opened`
+- [ ] `pull_request` webhook keeps `prStatus` current (open, closed, merged)
+- [ ] UI: Create fix button, PR link and status, test outcome
+- [ ] Tests: no-diff, protected path, secret in diff, failed tests → draft PR, branch collision, test timeout
+
+**Done when (Milestone B):** Create fix on the demo bug → a PR in the demo repo with passing tests, shown in Fixloop.
+
+---
+
+## Phase 9: Full UI and onboarding (§5.1, §14)
+
+- [ ] Setup page with all steps, live status, saved progress, copy-paste fixes for each failure
+- [ ] Overview page
+- [ ] Jobs page (cancel, retry, failure summary)
+- [ ] Integrations page (Telegram, GitHub, repos, disconnect)
+- [ ] Settings (workspace name, members, auto-investigate toggle)
+- [ ] Empty states and error states on every page
+
+**Done when:** a new user can go from sign-up to a passing connection test using only the UI.
+
+---
+
+## Phase 10: Hardening
+
+- [ ] Cross-tenant test suite across every route and runner endpoint
+- [ ] Secret redaction tests (logs, events, results, PR body)
+- [ ] Prompt-injection review: support text, repo files and DB values cannot change tools, permissions or approval
+- [ ] Rate limits on auth, webhooks and runner endpoints
+- [ ] Size limits enforced on every input
+- [ ] Dependency review; third-party actions pinned to SHAs
+- [ ] Retention: delete a workspace's data on request
+
+**Done when:** all security tests pass and the review notes are written into the PR.
+
+---
+
+## Phase 11: Customer docs (in `fixloop-frontend` or a docs site)
+
+- [ ] Getting started
+- [ ] GitHub App: what it can access and why (no Contents permission)
+- [ ] GitHub Actions setup: workflow file, secrets, repo setting, `.fixloop.yml`, pinning and upgrading
+- [ ] Read-only Postgres user: SQL to create one
+- [ ] Security and data: the trust table from §2, written for customers
+- [ ] FAQ
+- [ ] Troubleshooting (each failure in §5.1 and §12)
+- [ ] Terms and acceptable use, marked **Draft: requires legal review**
+
+**Done when:** every claim in the docs matches the shipped behaviour.
+
+---
+
+## Phase 12: Beta readiness
+
+- [ ] Full end-to-end run on a fresh GitHub account and a fresh Telegram bot
+- [ ] Failure drills: missing workflow, missing secret, bad key, DB unreachable, runner timeout, tests fail, PR permission denied, callback lost, duplicate job
+- [ ] Disconnect and uninstall verified (tasks cancelled, repos disabled, webhook removed)
+- [ ] Demo repo and demo script ready
+- [ ] Hosting live (API, frontend, Postgres) with HTTPS
+- [ ] Incident and support process written down
+- [ ] First design partners invited
+
+---
+
+## Founder actions (not code)
+
+- [ ] GitHub org + public Action repo
+- [ ] Development GitHub App registered (permissions, webhook, callback, OAuth during install, private key, client secret)
+- [ ] Test Telegram bot
+- [ ] Anthropic key for Fixloop triage + a separate "test customer" key
+- [ ] Demo repo with a planted bug + demo Postgres with fake data and a read-only user
+- [ ] Public HTTPS tunnel for local dev (cloudflared or ngrok)
+- [ ] Later: product name, domain, hosting, legal review
