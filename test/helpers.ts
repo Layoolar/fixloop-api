@@ -4,7 +4,26 @@ import { loadConfig } from "../src/config.js";
 import { getPrisma } from "../src/db.js";
 import type { AppDeps } from "../src/deps.js";
 import { BackgroundQueue } from "../src/jobs/queue.js";
-import { FakeTelegram } from "./fakes.js";
+import { FakeGitHub, FakeTelegram } from "./fakes.js";
+import { signState } from "../src/lib/crypto.js";
+
+/** Links a fake GitHub installation to a workspace through the real callback flow. */
+export async function connectGitHub(
+  app: ReturnType<typeof makeApp>,
+  github: FakeGitHub,
+  user: { workspaceId: string; userId: string },
+  installationId = 111,
+  repos = [{ id: 501, fullName: "acme/api" }, { id: 502, fullName: "acme/web" }],
+) {
+  github.addInstallation(installationId, "acme", repos);
+  const code = `code-${installationId}-${user.userId}`;
+  github.oauthCodes.set(code, [installationId]);
+  const state = signState({ w: user.workspaceId, u: user.userId }, 600);
+  const res = await request(app)
+    .get("/api/github/callback")
+    .query({ code, installation_id: String(installationId), setup_action: "install", state });
+  return res;
+}
 
 export const db = getPrisma();
 
@@ -14,6 +33,7 @@ export function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     config: loadConfig(),
     queue: new BackgroundQueue(),
     telegram: new FakeTelegram(),
+    github: new FakeGitHub(),
     ...overrides,
   };
 }

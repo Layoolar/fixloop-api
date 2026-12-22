@@ -1,0 +1,229 @@
+import { Router } from "express";
+import { z } from "zod";
+import type { AppDeps } from "../deps.js";
+import { audit } from "../lib/audit.js";
+import { signState, verifyState } from "../lib/crypto.js";
+import { badRequest, HttpError, notFound } from "../lib/errors.js";
+import { logger } from "../lib/logger.js";
+import { PRODUCT } from "../product.js";
+import { auth, requireAuth } from "../auth/middleware.js";
+import { GitHubError } from "../integrations/github/client.js";
+import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
+
+const STATE_TTL_SECONDS = 15 * 60;
+
+const callbackQuery = z.object({
+  code: z.string().min(1).max(200).optional(),
+  installation_id: z.string().regex(/^\d+$/).optional(),
+  setup_action: z.enum(["install", "update", "request"]).optional(),
+  state: z.string().min(1).max(2000).optional(),
+});
+
+const patchRepoBody = z
+  .object({
+    description: z.string().trim().max(300).nullable().optional(),
+    isInvestigationHome: z.boolean().optional(),
+    enabled: z.boolean().optional(),
+  })
+  .strict();
+
+export function serializeRepo(r: {
+  id: string;
+  fullName: string;
+  defaultBranch: string;
+  private: boolean;
+  description: string | null;
+  isInvestigationHome: boolean;
+  enabled: boolean;
+  workflowStatus: string;
+  lastCheckedAt: Date | null;
+}) {
+  return {
+    id: r.id,
+    fullName: r.fullName,
+    defaultBranch: r.defaultBranch,
+    private: r.private,
+    description: r.description,
+    isInvestigationHome: r.isInvestigationHome,
+    enabled: r.enabled,
+    workflowStatus: r.workflowStatus,
+    lastCheckedAt: r.lastCheckedAt,
+  };
+}
+
+export function githubRoutes(deps: AppDeps): Router {
+  const r = Router();
+  const { db, github, config } = deps;
+
+  const appRedirect = (params: Record<string, string>) =>
+    `${config.PUBLIC_APP_URL}/setup?${new URLSearchParams(params).toString()}`;
+
+  // Browser redirect target after installing the App. Authenticated by the signed state
+  // (bound to workspace + user) AND by GitHub OAuth proving the user can access the installation.
+  r.get("/callback", async (req, res) => {
+    const q = callbackQuery.safeParse(req.query);
+    if (!q.success || !q.data.state) return res.redirect(appRedirect({ github: "error", reason: "bad_request" }));
+    const state = verifyState<{ w: string; u: string }>(q.data.state);
+    if (!state?.w || !state.u) return res.redirect(appRedirect({ github: "error", reason: "state_invalid" }));
+
+    if (q.data.setup_action === "request") return res.redirect(appRedirect({ github: "requested" }));
+    if (!q.data.code || !q.data.installation_id) {
+      return res.redirect(appRedirect({ github: "error", reason: "missing_code" }));
+    }
+    const installationId = Number(q.data.installation_id);
+
+    const membership = await db.membership.findFirst({ where: { userId: state.u, workspaceId: state.w } });
+    if (!membership) return res.redirect(appRedirect({ github: "error", reason: "state_invalid" }));
+
+    try {
+      const userToken = await github.exchangeOAuthCode(q.data.code);
+      const ids = await github.listUserInstallationIds(userToken);
+      // userToken goes out of scope here; it is never stored.
+      if (!ids.includes(installationId)) {
+        logger.warn({ workspaceId: state.w }, "github callback: installation not accessible by user");
+        return res.redirect(appRedirect({ github: "error", reason: "installation_not_yours" }));
+      }
+      const info = await github.getInstallation(installationId);
+
+      const existing = await db.gitHubInstallation.findUnique({ where: { installationId: BigInt(installationId) } });
+      if (existing && existing.workspaceId !== state.w && existing.status !== "removed") {
+        return res.redirect(appRedirect({ github: "error", reason: "linked_elsewhere" }));
+      }
+      const row = await db.gitHubInstallation.upsert({
+        where: { installationId: BigInt(installationId) },
+        create: {
+          workspaceId: state.w,
+          installationId: BigInt(installationId),
+          accountId: BigInt(info.account.id),
+          accountLogin: info.account.login,
+          accountType: info.account.type,
+        },
+        update: {
+          workspaceId: state.w,
+          accountId: BigInt(info.account.id),
+          accountLogin: info.account.login,
+          accountType: info.account.type,
+          status: "active",
+        },
+      });
+      await syncRepositories(db, github, row.id);
+      await audit(db, {
+        workspaceId: state.w,
+        actorType: "user",
+        actorId: state.u,
+        action: "integration.github.connected",
+        targetType: "github_installation",
+        targetId: row.id,
+        metadata: { account: info.account.login },
+      });
+      return res.redirect(appRedirect({ github: "connected" }));
+    } catch (err) {
+      logger.warn({ err: { message: (err as Error).message } }, "github callback failed");
+      return res.redirect(appRedirect({ github: "error", reason: err instanceof GitHubError ? "github_error" : "internal" }));
+    }
+  });
+
+  // Everything below requires a session.
+  r.use(requireAuth(db));
+
+  r.get("/install-url", async (req, res) => {
+    const a = auth(req);
+    const state = signState({ w: a.workspaceId, u: a.userId }, STATE_TTL_SECONDS);
+    res.json({ url: `https://github.com/apps/${config.GITHUB_APP_SLUG}/installations/new?state=${encodeURIComponent(state)}` });
+  });
+
+  r.get("/repositories", async (req, res) => {
+    const a = auth(req);
+    const repos = await db.repository.findMany({
+      where: { workspaceId: a.workspaceId, installation: { status: { not: "removed" } } },
+      orderBy: { fullName: "asc" },
+    });
+    res.json({ repositories: repos.map(serializeRepo), workflowFile: `.github/workflows/${PRODUCT.workflowFile}` });
+  });
+
+  r.patch("/repositories/:id", async (req, res) => {
+    const a = auth(req);
+    const body = patchRepoBody.parse(req.body);
+    const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!repo) throw notFound();
+    if (body.isInvestigationHome && (body.enabled === false || (!repo.enabled && body.enabled !== true))) {
+      throw badRequest("A disabled repository cannot be the investigation home");
+    }
+    const updated = await db.$transaction(async (tx) => {
+      if (body.isInvestigationHome) {
+        // Only one investigation home per workspace.
+        await tx.repository.updateMany({
+          where: { workspaceId: a.workspaceId, isInvestigationHome: true, NOT: { id: repo.id } },
+          data: { isInvestigationHome: false },
+        });
+      }
+      return tx.repository.update({
+        where: { id: repo.id },
+        data: {
+          ...body,
+          ...(body.enabled === false ? { isInvestigationHome: false } : {}),
+        },
+      });
+    });
+    await audit(db, {
+      workspaceId: a.workspaceId,
+      actorType: "user",
+      actorId: a.userId,
+      action: "repository.updated",
+      targetType: "repository",
+      targetId: repo.id,
+      metadata: { fields: Object.keys(body) },
+    });
+    res.json({ repository: serializeRepo(updated) });
+  });
+
+  r.post("/repositories/:id/check", async (req, res) => {
+    const a = auth(req);
+    const repo = await db.repository.findFirst({
+      where: { id: String(req.params.id), workspaceId: a.workspaceId, installation: { status: "active" } },
+      include: { installation: true },
+    });
+    if (!repo) throw notFound();
+    let status: "present" | "missing";
+    try {
+      status = await github.getWorkflowStatus(Number(repo.installation.installationId), repo.fullName, PRODUCT.workflowFile);
+    } catch (err) {
+      throw new HttpError(502, "github_error", `Could not check the workflow: ${(err as Error).message}`);
+    }
+    const updated = await db.repository.update({
+      where: { id: repo.id },
+      data: { workflowStatus: status, lastCheckedAt: new Date() },
+    });
+    res.json({ repository: serializeRepo(updated) });
+  });
+
+  r.post("/installations/:id/sync", async (req, res) => {
+    const a = auth(req);
+    const inst = await db.gitHubInstallation.findFirst({
+      where: { id: String(req.params.id), workspaceId: a.workspaceId, status: "active" },
+    });
+    if (!inst) throw notFound();
+    const count = await syncRepositories(db, github, inst.id);
+    res.json({ ok: true, repositories: count });
+  });
+
+  r.delete("/installations/:id", async (req, res) => {
+    const a = auth(req);
+    const inst = await db.gitHubInstallation.findFirst({
+      where: { id: String(req.params.id), workspaceId: a.workspaceId, status: { not: "removed" } },
+    });
+    if (!inst) throw notFound();
+    try {
+      await github.deleteInstallation(Number(inst.installationId));
+    } catch (err) {
+      // 404 = already uninstalled on GitHub; anything else is reported but we still disconnect locally.
+      if (!(err instanceof GitHubError && err.status === 404)) {
+        logger.warn({ err: { message: (err as Error).message } }, "github deleteInstallation failed");
+      }
+    }
+    await markInstallationRemoved(db, inst.id, { type: "user", id: a.userId });
+    res.json({ ok: true });
+  });
+
+  return r;
+}

@@ -7,6 +7,8 @@ import { authRoutes, meRoutes } from "./routes/auth.js";
 import { workspaceRoutes } from "./routes/workspace.js";
 import { integrationRoutes } from "./routes/integrations.js";
 import { telegramWebhookRoutes } from "./routes/webhooks-telegram.js";
+import { githubRoutes } from "./routes/github.js";
+import { githubWebhookRoutes } from "./routes/webhooks-github.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -22,6 +24,8 @@ export function createApp(deps: AppDeps) {
   const app = express();
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  // Prisma returns BigInt for GitHub ids; JSON.stringify cannot handle BigInt natively.
+  app.set("json replacer", (_key: string, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
 
   app.use(
     express.json({
@@ -42,6 +46,8 @@ export function createApp(deps: AppDeps) {
   app.use("/api/workspace", workspaceRoutes(deps));
   app.use("/api/integrations", integrationRoutes(deps));
   app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
+  app.use("/api/github", githubRoutes(deps));
+  app.use("/api/webhooks/github", githubWebhookRoutes(deps));
 
   app.use((_req, _res) => {
     throw notFound("Route not found");

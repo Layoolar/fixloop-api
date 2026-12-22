@@ -1,4 +1,53 @@
+import type { DispatchResult, GitHubApi, GitHubInstallationInfo, GitHubRepo } from "../src/integrations/github/client.js";
+import { GitHubError } from "../src/integrations/github/client.js";
 import type { TelegramApi } from "../src/integrations/telegram/client.js";
+
+export class FakeGitHub implements GitHubApi {
+  installations = new Map<number, { info: GitHubInstallationInfo; repos: GitHubRepo[] }>();
+  /** OAuth code -> installation ids that user can access */
+  oauthCodes = new Map<string, number[]>();
+  workflows = new Set<string>(); // fullName with workflow present
+  dispatches: Array<{ installationId: number; fullName: string; file: string; ref: string; inputs: Record<string, string> }> = [];
+  deleted: number[] = [];
+  failDispatch: number | null = null;
+  private nextRunId = 9000;
+
+  addInstallation(id: number, login: string, repos: Array<Partial<GitHubRepo> & { id: number; fullName: string }>) {
+    this.installations.set(id, {
+      info: { id, account: { id: id * 10, login, type: "Organization" } },
+      repos: repos.map((r) => ({ defaultBranch: "main", private: true, ...r })),
+    });
+  }
+  async getInstallation(id: number) {
+    const i = this.installations.get(id);
+    if (!i) throw new GitHubError("Not Found", 404);
+    return i.info;
+  }
+  async listInstallationRepos(id: number) {
+    return this.installations.get(id)?.repos ?? [];
+  }
+  async deleteInstallation(id: number) {
+    this.deleted.push(id);
+    this.installations.delete(id);
+  }
+  async getWorkflowStatus(_id: number, fullName: string) {
+    return this.workflows.has(fullName) ? ("present" as const) : ("missing" as const);
+  }
+  async dispatchWorkflow(installationId: number, fullName: string, file: string, ref: string, inputs: Record<string, string>): Promise<DispatchResult> {
+    if (this.failDispatch) throw new GitHubError("dispatch failed", this.failDispatch);
+    if (!this.workflows.has(fullName)) throw new GitHubError("Not Found", 404);
+    this.dispatches.push({ installationId, fullName, file, ref, inputs });
+    const runId = this.nextRunId++;
+    return { runId, runUrl: `https://github.com/${fullName}/actions/runs/${runId}` };
+  }
+  async exchangeOAuthCode(code: string) {
+    if (!this.oauthCodes.has(code)) throw new GitHubError("bad_verification_code", 400);
+    return `user-token-${code}`;
+  }
+  async listUserInstallationIds(token: string) {
+    return this.oauthCodes.get(token.replace("user-token-", "")) ?? [];
+  }
+}
 import { TelegramError } from "../src/integrations/telegram/client.js";
 
 export const VALID_BOT_TOKEN = "1234567890:AAH_test_token_abcdefghijklmnopqrstuv";

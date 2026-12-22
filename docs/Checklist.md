@@ -68,16 +68,16 @@
 
 ## Phase 4: GitHub App and repos (§9)
 
-- [ ] GitHub client: app JWT (RS256), installation tokens in memory only, fake for tests
-- [ ] `GET /api/github/install-url` with a signed, short-lived `state`
-- [ ] `GET /api/github/callback`: OAuth code exchange, then `GET /user/installations` confirms ownership, then link to the workspace; discard the user token
-- [ ] Sync installation repos (`GET /installation/repositories`) into `Repository`
-- [ ] `PATCH /api/github/repositories/:id`: description, `isInvestigationHome` (only one per workspace), enabled
-- [ ] `POST /api/github/repositories/:id/check`: is `fixloop.yml` present? (Actions API)
-- [ ] `POST /api/webhooks/github`: HMAC check, dedupe by delivery ID
-- [ ] Handle `installation` (created / deleted / suspend / unsuspend) and `installation_repositories` (added / removed)
-- [ ] `DELETE /api/github/installations/:id`: delete the installation through the API, disable repos, cancel active tasks
-- [ ] Tests: bad signature → 401, duplicate delivery ignored, a forged installation ID in the callback is rejected, uninstall disables repos
+- [x] GitHub client: app JWT (RS256, PKCS#1 keys accepted), installation tokens cached in memory only, fake for tests, real client tested against a local server
+- [x] `GET /api/github/install-url` with a signed, short-lived `state`
+- [x] `GET /api/github/callback`: OAuth code exchange, then `GET /user/installations` confirms ownership, then link to the workspace; discard the user token. Refuses to move an installation linked to another workspace
+- [x] Sync installation repos (`GET /installation/repositories`) into `Repository` (repos no longer granted are disabled); manual `POST /api/github/installations/:id/sync`
+- [x] `PATCH /api/github/repositories/:id`: description, `isInvestigationHome` (only one per workspace), enabled
+- [x] `POST /api/github/repositories/:id/check`: is `fixloop.yml` present? (Actions API)
+- [x] `POST /api/webhooks/github`: HMAC check over the raw body, dedupe by delivery ID
+- [x] Handle `installation` (deleted / suspend / unsuspend) and `installation_repositories`. `created` is ignored on purpose: linking happens only through the verified callback
+- [x] `DELETE /api/github/installations/:id`: delete the installation through the API, disable repos, cancel active tasks
+- [x] Tests: bad signature → 401, duplicate delivery ignored, a forged installation ID in the callback is rejected, uninstall disables repos. *Not yet tested against a real GitHub App (needs founder setup).*
 
 **Done when:** a test GitHub account installs the app on one repo and Fixloop lists it correctly.
 
