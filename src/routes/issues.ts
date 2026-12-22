@@ -6,6 +6,7 @@ import { randomToken } from "../lib/crypto.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import { createManualDraft, MAX_REPLY_CHARS, serializeDraft } from "../replies/service.js";
+import { startFix } from "../tasks/fix.js";
 import { startInvestigation } from "../tasks/investigate.js";
 import { serializeTask } from "../tasks/service.js";
 
@@ -36,7 +37,15 @@ const investigateBody = z
   })
   .strict();
 
-const draftBody = z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS) }).strict();
+const fixBody = z
+  .object({
+    repositoryId: z.string().min(1).max(100).optional(),
+    requestId: z.string().min(8).max(100).optional(),
+    notes: z.string().max(2000).nullable().optional(),
+  })
+  .strict();
+
+const draftBody =z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS) }).strict();
 
 /** Inbox and issue detail (Plan §13). */
 export function issueRoutes(deps: AppDeps): Router {
@@ -148,6 +157,20 @@ export function issueRoutes(deps: AppDeps): Router {
     const { task, created } = await startInvestigation(db, github, {
       workspaceId: a.workspaceId,
       issueId: String(req.params.id),
+      actor: { type: "user", id: a.userId },
+      nonce: body.requestId ?? randomToken(12),
+      notes: body.notes,
+    });
+    res.status(created ? 201 : 200).json({ task: serializeTask(task), created });
+  });
+
+  r.post("/:id/fix", async (req, res) => {
+    const a = auth(req);
+    const body = fixBody.parse(req.body ?? {});
+    const { task, created } = await startFix(db, github, {
+      workspaceId: a.workspaceId,
+      issueId: String(req.params.id),
+      repositoryId: body.repositoryId,
       actor: { type: "user", id: a.userId },
       nonce: body.requestId ?? randomToken(12),
       notes: body.notes,

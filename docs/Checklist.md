@@ -135,16 +135,16 @@
 
 ## Phase 8: Fix → PR (§5.3, §8.6)
 
-- [ ] `POST /api/issues/:id/fix` (repo picker, notes); follow-up tasks link to the parent via `parentTaskId`
-- [ ] Action fix mode: `install`, then the agent with edit tools and `run_tests`; no shell, web or DB
-- [ ] Fix mode fails if `database-url` is passed
-- [ ] Post-run checks: empty diff → `no_change`; protected path → `scope_violation`; secret scan
-- [ ] Branch `fixloop/<taskShortId>-<slug>`, with a suffix if it already exists; never the default branch
-- [ ] Push with the token for that command only; open the PR (draft when tests fail or don't run) with the required body text
-- [ ] Result with `files_changed`, tests and pr → Fixloop; issue → `pr_opened`
-- [ ] `pull_request` webhook keeps `prStatus` current (open, closed, merged)
-- [ ] UI: Create fix button, PR link and status, test outcome
-- [ ] Tests: no-diff, protected path, secret in diff, failed tests → draft PR, branch collision, test timeout
+- [x] `POST /api/issues/:id/fix` (repo picker, notes); follow-up tasks link to the parent via `parentTaskId`. *The newest completed investigation's diagnosis, facts and hypotheses go into the fix instructions. A second click while a fix runs in that repo returns the running task.*
+- [x] Action fix mode: `install`, then the agent with edit tools and `run_tests`; no shell, web or DB. *`run_tests` runs only the configured `test` command, at most 8 times. Install and tests get a clean environment (no Anthropic key, GitHub token or DB URL).*
+- [x] Fix mode fails if `database-url` is passed
+- [x] Post-run checks: empty diff → `no_change`; protected path → `scope_violation`; secret scan. *Hidden secret files are put back before the diff, so they never count as changes.*
+- [x] Branch `fixloop/<taskShortId>-<slug>`, with a suffix if it already exists; never the default branch
+- [x] Push with the token for that command only; open the PR (draft when tests fail or don't run) with the required body text. *A 403 from the PR call explains the "Allow GitHub Actions to create pull requests" setting.*
+- [x] Result with `files_changed`, tests and pr → Fixloop; issue → `pr_opened`
+- [x] `pull_request` webhook keeps `prStatus` current (open, closed, merged). *Merged is final: a late "closed" event doesn't undo it.*
+- [x] UI: Create fix button, PR link and status, test outcome
+- [x] Tests: no-diff, protected path, secret in diff, failed tests → draft PR, branch collision, test timeout. *Not yet run against a real repo: Milestone B's demo run needs the GitHub App and a demo repo (founder steps, §20).*
 
 **Done when (Milestone B):** Create fix on the demo bug → a PR in the demo repo with passing tests, shown in Fixloop.
 

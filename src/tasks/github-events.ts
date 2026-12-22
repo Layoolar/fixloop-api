@@ -1,6 +1,7 @@
 import type { GitHubInstallation } from "@prisma/client";
 import type { Db } from "../db.js";
 import { PRODUCT } from "../product.js";
+import { handlePullRequest } from "./fix.js";
 import { finishTask } from "./service.js";
 
 interface WorkflowRunPayload {
@@ -72,4 +73,5 @@ export async function handleWorkflowRun(db: Db, payload: WorkflowRunPayload, ins
 /** Entry point for workflow_run / pull_request webhooks on a linked installation. */
 export async function handleTaskGitHubEvent(db: Db, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
   if (event === "workflow_run") await handleWorkflowRun(db, payload as WorkflowRunPayload, inst);
+  else if (event === "pull_request") await handlePullRequest(db, payload, inst.id);
 }
