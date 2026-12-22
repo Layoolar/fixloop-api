@@ -122,12 +122,12 @@
 
 ## Phase 7: Draft reply, approve and send + minimal UI
 
-- [ ] Investigation result → `DraftReply` (status `draft`); issue → `awaiting_approval`
-- [ ] `PATCH /api/drafts/:id`, `POST /api/drafts/:id/approve` (sends through Telegram as a reply to the original message), `POST /api/drafts/:id/discard`
-- [ ] Send failures → `send_failed` with a safe error; retry allowed
-- [ ] Every approval and send is audited
-- [ ] Frontend pages: log in / sign up, minimal setup (Telegram token, GitHub install, repo description and investigation home, workflow file to copy, test connection), inbox, issue detail (conversation, triage, timeline, facts vs hypotheses, draft editor with Approve & send)
-- [ ] Tests: only workspace members can approve, double-approve sends once, a discarded draft cannot be sent
+- [x] Investigation result → `DraftReply` (status `draft`); issue → `awaiting_approval`
+- [x] `PATCH /api/drafts/:id`, `POST /api/drafts/:id/approve` (sends through Telegram as a reply to the original message), `POST /api/drafts/:id/discard`. *Also `GET/PATCH /api/issues`, `GET /api/issues/:id`, and `POST /api/issues/:id/drafts` for a human-written reply.*
+- [x] Send failures → `send_failed` with a safe error; retry allowed
+- [x] Every approval and send is audited
+- [x] Frontend pages: log in / sign up, minimal setup (Telegram token, GitHub install, repo description and investigation home, workflow file to copy, test connection), inbox, issue detail (conversation, triage, timeline, facts vs hypotheses, draft editor with Approve & send). *The workflow file is served by the API, filled in with `PUBLIC_API_URL` and `ACTION_REF`. Smoke-tested through the `/api` proxy (signup, session, pages); not yet checked in a browser.*
+- [x] Tests: only workspace members can approve, double-approve sends once, a discarded draft cannot be sent. *Plus concurrent approvals, failed-then-retried send, disconnected bot.*
 
 **Done when (Milestone A):** a Telegram message to the test bot → triage → investigate job in the demo repo → draft in Fixloop → approve → the reply arrives in Telegram.
 

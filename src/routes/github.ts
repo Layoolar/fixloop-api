@@ -4,6 +4,7 @@ import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
 import { randomToken, signState, verifyState } from "../lib/crypto.js";
 import { createTask, dispatchTask, serializeTask } from "../tasks/service.js";
+import { renderWorkflow } from "../setup/workflow-template.js";
 import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { PRODUCT } from "../product.js";
@@ -139,7 +140,11 @@ export function githubRoutes(deps: AppDeps): Router {
       where: { workspaceId: a.workspaceId, installation: { status: { not: "removed" } } },
       orderBy: { fullName: "asc" },
     });
-    res.json({ repositories: repos.map(serializeRepo), workflowFile: `.github/workflows/${PRODUCT.workflowFile}` });
+    res.json({
+      repositories: repos.map(serializeRepo),
+      workflowFile: `.github/workflows/${PRODUCT.workflowFile}`,
+      workflowTemplate: renderWorkflow(config.PUBLIC_API_URL, config.ACTION_REF),
+    });
   });
 
   r.patch("/repositories/:id", async (req, res) => {

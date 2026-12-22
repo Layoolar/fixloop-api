@@ -37,6 +37,11 @@ const schema = z.object({
   GITHUB_APP_CLIENT_SECRET: z.string().min(1),
   GITHUB_WEBHOOK_SECRET: z.string().min(16, "use at least 16 characters"),
   OIDC_AUDIENCE: z.string().min(1),
+  // The Fixloop Action pinned to a commit SHA, shown in the workflow file on the Setup page.
+  ACTION_REF: z
+    .string()
+    .default("")
+    .transform((s) => s.trim() || "<FIXLOOP_ACTION_REF>"),
 });
 
 export type Config = z.infer<typeof schema>;
