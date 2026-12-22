@@ -5,6 +5,7 @@ import { audit } from "../lib/audit.js";
 import { unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { markInstallationRemoved, syncRepositories, verifyGitHubSignature } from "../integrations/github/service.js";
+import { handleTaskGitHubEvent } from "../tasks/github-events.js";
 
 interface InstallationPayload {
   action?: string;
@@ -62,8 +63,9 @@ export function githubWebhookRoutes(deps: AppDeps): Router {
         }
       } else if (event === "installation_repositories" && inst && inst.status === "active") {
         await syncRepositories(db, github, inst.id);
-      } else if (inst && deps.onGitHubEvent) {
-        await deps.onGitHubEvent(event, payload, inst);
+      } else if (inst) {
+        await handleTaskGitHubEvent(db, event, payload, inst);
+        await deps.onGitHubEvent?.(event, payload, inst);
       }
     } catch (err) {
       // The delivery is recorded; log and acknowledge so GitHub does not hammer us. Sync can be re-run manually.

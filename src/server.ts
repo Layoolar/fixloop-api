@@ -2,7 +2,7 @@ import "dotenv/config";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { buildDeps } from "./runtime.js";
+import { buildDeps, startSweeper } from "./runtime.js";
 
 function main() {
   let config;
@@ -16,8 +16,10 @@ function main() {
   const deps = buildDeps(config);
   const app = createApp(deps);
   const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "api listening"));
+  const stopSweeper = startSweeper(deps);
 
   const shutdown = () => {
+    stopSweeper();
     server.close(() => {
       void deps.queue
         .idle()

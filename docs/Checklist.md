@@ -85,17 +85,17 @@
 
 ## Phase 5: Tasks, dispatch and runner auth (§6, §12)
 
-- [ ] Task service: create with an idempotency key, state machine with guarded transitions, audit events
-- [ ] Dispatch through `POST /repos/{o}/{r}/actions/workflows/fixloop.yml/dispatches` with `task_id`, `attempt`, `mode`
-- [ ] `POST /api/agent/exchange`: verify the GitHub OIDC JWT (JWKS, issuer, audience, expiry) and every claim check in §6; bind `run_id`; issue a hashed 45-minute job token
-- [ ] `GET /api/agent/tasks/:id`: task payload (conversation marked as untrusted data, instructions, system policy, output schema, limits)
-- [ ] `POST /api/agent/tasks/:id/events`: bounded and redacted
-- [ ] `POST /api/agent/tasks/:id/result`: zod-validated, idempotent per attempt; a result from an old attempt gets 409
-- [ ] Sweeper: expire unclaimed tasks (10 minutes) and overdue tasks
-- [ ] `workflow_run` webhook → task `failed` with category `run_failed_before_report` when no result arrived
-- [ ] Cancel and retry (retry = new attempt and new dispatch)
-- [ ] Auto-investigate after triage when `needs_investigation` is true and the setting is on
-- [ ] Tests: OIDC with the wrong repo, owner, event or workflow → 403; expired, reused or cross-tenant job token → 401/403; duplicate result → no-op; old attempt → 409; expiry sweeper
+- [x] Task service: create with an idempotency key, state machine with guarded transitions, audit events. *Investigations only run in the investigation-home repo; one active investigation per issue.*
+- [x] Dispatch through `POST /repos/{o}/{r}/actions/workflows/fixloop.yml/dispatches` with `task_id`, `attempt`, `mode`. *The run id from the 200 response is stored on the attempt, so the run is bound before the runner even starts. A 404 marks the task `workflow_missing` and the repo's workflow as missing.*
+- [x] `POST /api/agent/exchange`: verify the GitHub OIDC JWT (JWKS, issuer, audience, expiry) and every claim check in §6; bind `run_id`; issue a hashed 45-minute job token. *A re-exchange from the same run replaces the token.*
+- [x] `GET /api/agent/tasks/:id`: task payload (conversation marked as untrusted data, instructions, system policy, output schema, limits). *Contract in `src/tasks/contract.ts`, policies in `src/tasks/prompts.ts`.*
+- [x] `POST /api/agent/tasks/:id/events`: bounded and redacted (300 events per attempt, 2 KB each)
+- [x] `POST /api/agent/tasks/:id/result`: zod-validated, idempotent per attempt; a result from an old attempt gets 409. *Body: `{attempt, outcome: succeeded|failed|needs_review, result?, failure?}`.*
+- [x] Sweeper: expire unclaimed tasks (10 minutes) and overdue tasks (every minute, in-process)
+- [x] `workflow_run` webhook → task `failed` with category `run_failed_before_report` when no result arrived
+- [x] Cancel and retry (retry = new attempt and new dispatch). *Also `POST /api/github/repositories/:id/test` (connection test task).*
+- [x] Auto-investigate after triage when `needs_investigation` is true and the setting is on
+- [x] Tests: OIDC with the wrong repo, owner, event or workflow → 403; expired, reused or cross-tenant job token → 401/403; duplicate result → no-op; old attempt → 409; expiry sweeper. *OIDC tests use a local RS256 key in place of GitHub's JWKS. Not yet run against a real workflow (needs the founder's GitHub App).*
 
 **Done when:** Fixloop dispatches a real workflow and a fake runner (test script) can exchange, fetch, post events and finish the task.
 

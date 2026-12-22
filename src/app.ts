@@ -9,6 +9,8 @@ import { integrationRoutes } from "./routes/integrations.js";
 import { telegramWebhookRoutes } from "./routes/webhooks-telegram.js";
 import { githubRoutes } from "./routes/github.js";
 import { githubWebhookRoutes } from "./routes/webhooks-github.js";
+import { issueTaskRoutes, taskRoutes } from "./routes/tasks.js";
+import { agentRoutes } from "./routes/agent.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -48,6 +50,9 @@ export function createApp(deps: AppDeps) {
   app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));
+  app.use("/api/tasks", taskRoutes(deps));
+  app.use("/api/issues", issueTaskRoutes(deps));
+  app.use("/api/agent", agentRoutes(deps));
 
   app.use((_req, _res) => {
     throw notFound("Route not found");

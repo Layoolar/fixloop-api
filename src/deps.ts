@@ -4,6 +4,7 @@ import type { Db } from "./db.js";
 import type { GitHubApi } from "./integrations/github/client.js";
 import type { TelegramApi } from "./integrations/telegram/client.js";
 import type { BackgroundQueue } from "./jobs/queue.js";
+import type { OidcVerifier } from "./tasks/oidc.js";
 
 /**
  * Everything the app needs from the outside world. Tests pass fakes for external services.
@@ -14,10 +15,14 @@ export interface AppDeps {
   queue: BackgroundQueue;
   telegram: TelegramApi;
   github: GitHubApi;
+  /** Verifies GitHub Actions OIDC tokens for the runner exchange. */
+  oidc: OidcVerifier;
   /** Called after an inbound message is stored (wired to triage). */
   onInboundMessage?: (issueId: string) => void;
   /** Schedules (re-)triage of an issue. */
   triage?: { schedule(issueId: string): void };
-  /** Handles verified GitHub webhook events other than installation events (workflow_run, pull_request). */
+  /** Called after a runner posts a final result for a task. */
+  onTaskFinished?: (taskId: string) => void;
+  /** Extra handling for verified GitHub webhook events (tasks already handle workflow_run). */
   onGitHubEvent?: (event: string, payload: Record<string, unknown>, installation: GitHubInstallation) => Promise<void>;
 }

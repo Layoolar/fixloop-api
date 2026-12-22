@@ -2,7 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
-import { signState, verifyState } from "../lib/crypto.js";
+import { randomToken, signState, verifyState } from "../lib/crypto.js";
+import { createTask, dispatchTask, serializeTask } from "../tasks/service.js";
 import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { PRODUCT } from "../product.js";
@@ -195,6 +196,23 @@ export function githubRoutes(deps: AppDeps): Router {
       data: { workflowStatus: status, lastCheckedAt: new Date() },
     });
     res.json({ repository: serializeRepo(updated) });
+  });
+
+  // Connection test (Plan §5.1 step 8): a tiny task that proves OIDC, the Anthropic key and the DB secret work.
+  r.post("/repositories/:id/test", async (req, res) => {
+    const a = auth(req);
+    const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!repo) throw notFound();
+    const { task } = await createTask(db, {
+      workspaceId: a.workspaceId,
+      repositoryId: repo.id,
+      type: "connection_test",
+      idempotencyKey: `${repo.id}:connection_test:${randomToken(12)}`,
+      instructions: { kind: "connection_test" },
+      actor: { type: "user", id: a.userId },
+    });
+    const dispatched = await dispatchTask(db, github, task.id, { type: "user", id: a.userId });
+    res.status(201).json({ task: serializeTask(dispatched) });
   });
 
   r.post("/installations/:id/sync", async (req, res) => {

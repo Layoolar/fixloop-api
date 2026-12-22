@@ -34,6 +34,12 @@ export function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     queue: new BackgroundQueue(),
     telegram: new FakeTelegram(),
     github: new FakeGitHub(),
+    // Rejects everything unless a test passes a TestOidcIssuer verifier.
+    oidc: {
+      verify: async () => {
+        throw new Error("no test OIDC issuer configured");
+      },
+    },
     ...overrides,
   };
 }
