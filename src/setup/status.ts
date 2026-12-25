@@ -70,8 +70,8 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
             key: "workflow",
             state: missing.some((r) => r.workflowStatus === "missing") ? "action_needed" : "todo",
             detail: `Not found yet in ${missing.map((r) => r.fullName).join(", ")}`,
-            fix: `Save the workflow file below as .github/workflows/${PRODUCT.workflowFile} on the default branch, add the ANTHROPIC_API_KEY secret, then click Check workflow file.`,
-            copy: "ANTHROPIC_API_KEY",
+            fix: `Save the workflow file below as .github/workflows/${PRODUCT.workflowFile} on the default branch, add a Claude secret (CLAUDE_CODE_OAUTH_TOKEN from \`claude setup-token\` to use your Claude subscription, or ANTHROPIC_API_KEY), then click Check workflow file.`,
+            copy: "CLAUDE_CODE_OAUTH_TOKEN",
           },
   );
 

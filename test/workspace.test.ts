@@ -31,7 +31,7 @@ describe("setup status", () => {
     await db.repository.update({ where: { id: repo.id }, data: { workflowStatus: "missing" } });
     s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
     expect(stepState(s.steps)).toMatchObject({ repositories: "done", workflow: "action_needed" });
-    expect(s.steps.find((x: { key: string }) => x.key === "workflow").copy).toBe("ANTHROPIC_API_KEY");
+    expect(s.steps.find((x: { key: string }) => x.key === "workflow").copy).toBe("CLAUDE_CODE_OAUTH_TOKEN");
 
     github.workflows.add("acme/api");
     await user.agent.post(`/api/github/repositories/${repo.id}/check`).expect(200);
@@ -43,7 +43,7 @@ describe("setup status", () => {
     await db.task.update({ where: { id: test.id }, data: { state: "failed", failureCategory: "model_auth_failed" } });
     s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
     const ct = s.steps.find((x: { key: string }) => x.key === "connection_test");
-    expect(ct).toMatchObject({ state: "action_needed", detail: "Anthropic API key rejected", copy: "ANTHROPIC_API_KEY" });
+    expect(ct).toMatchObject({ state: "action_needed", detail: "Claude credential rejected", copy: "CLAUDE_CODE_OAUTH_TOKEN" });
 
     await db.task.update({ where: { id: test.id }, data: { state: "completed", failureCategory: null } });
     s = (await user.agent.get("/api/workspace/setup").expect(200)).body;

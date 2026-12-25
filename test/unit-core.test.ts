@@ -75,3 +75,14 @@ describe("redact", () => {
     expect(redactAndBound("a".repeat(50), 10)).toBe(`${"a".repeat(10)}…[truncated]`);
   });
 });
+
+describe("workflow template", () => {
+  it("offers both Claude credentials (subscription token or API key) to both jobs, and the DB URL to investigate only", async () => {
+    const { renderWorkflow } = await import("../src/setup/workflow-template.js");
+    const yml = renderWorkflow("https://api.example.test", "org/action@abc123");
+    expect(yml.match(/claude-code-oauth-token: \$\{\{ secrets\.CLAUDE_CODE_OAUTH_TOKEN \}\}/g)).toHaveLength(2);
+    expect(yml.match(/anthropic-api-key: \$\{\{ secrets\.ANTHROPIC_API_KEY \}\}/g)).toHaveLength(2);
+    expect(yml.match(/database-url:/g)).toHaveLength(1);
+    expect(yml).toContain("claude setup-token");
+  });
+});

@@ -4,7 +4,9 @@
 export function renderWorkflow(apiUrl: string, actionRef: string): string {
   return `# Fixloop workflow. Save as .github/workflows/fixloop.yml on your default branch.
 # Secrets (Settings -> Secrets and variables -> Actions):
-#   ANTHROPIC_API_KEY      your Anthropic key (an organization secret works for every repo)
+#   Claude, one of (if both are set, the subscription token is used):
+#     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run \`claude setup-token\`
+#     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
 name: Fixloop
 run-name: Fixloop \${{ inputs.mode }} \${{ inputs.task_id }}
@@ -50,6 +52,7 @@ jobs:
           mode: investigate
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           database-url: \${{ secrets.FIXLOOP_DATABASE_URL }}
 
   fix:
@@ -72,6 +75,7 @@ jobs:
           mode: fix
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github-token: \${{ github.token }}
 `;
 }

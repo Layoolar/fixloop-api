@@ -31,8 +31,8 @@ const HELP: Record<string, FailureHelp> = {
   timed_out: { title: "The job ran too long", fix: "The run went past its time limit. Retry; if it keeps happening, add notes that narrow the problem down." },
   run_failed_before_report: {
     title: "The run failed before reporting",
-    fix: "Open the run logs on GitHub (link on the job). The usual cause is a missing ANTHROPIC_API_KEY secret, or the job missing `permissions: id-token: write`.",
-    copy: "ANTHROPIC_API_KEY",
+    fix: "Open the run logs on GitHub (link on the job). The usual cause is a missing Claude secret (CLAUDE_CODE_OAUTH_TOKEN for a Claude subscription, or ANTHROPIC_API_KEY), or the job missing `permissions: id-token: write`.",
+    copy: "CLAUDE_CODE_OAUTH_TOKEN",
   },
   invalid_input: {
     title: "The job's inputs were refused",
@@ -43,11 +43,14 @@ const HELP: Record<string, FailureHelp> = {
     fix: `Make sure the workflow file is exactly ${WORKFLOW}, it runs on workflow_dispatch, and the job has \`permissions: id-token: write\`.`,
   },
   model_auth_failed: {
-    title: "Anthropic API key rejected",
-    fix: "Add or replace the ANTHROPIC_API_KEY secret (repo or organization secret) with a valid key, then retry.",
-    copy: "ANTHROPIC_API_KEY",
+    title: "Claude credential rejected",
+    fix: "Replace the secret, then retry. Claude subscription: run `claude setup-token` again and update CLAUDE_CODE_OAUTH_TOKEN (tokens last one year). API key: update ANTHROPIC_API_KEY.",
+    copy: "CLAUDE_CODE_OAUTH_TOKEN",
   },
-  model_error: { title: "The model API had a problem", fix: "Anthropic returned an error or rate limit. Retry in a few minutes." },
+  model_error: {
+    title: "Claude had a problem",
+    fix: "Anthropic returned an error, or a rate or usage limit was hit. On a Claude subscription, runs count against the limits of the person who made the token. Retry once the limit resets.",
+  },
   database_error: {
     title: "Could not query the database",
     fix: "Check FIXLOOP_DATABASE_URL in the investigation-home repo: the host must be reachable from GitHub-hosted runners, SSL on, and the user must have SELECT on your tables.",

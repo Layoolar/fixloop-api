@@ -53,7 +53,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(32).toString
 GitHub App settings that must point at this host:
 
 - Webhook URL: `${PUBLIC_API_URL}/api/webhooks/github`
-- Setup URL (after install): `${PUBLIC_API_URL}/api/github/callback`, with "Request user authorization (OAuth) during installation" on
+- Callback URL: `${PUBLIC_API_URL}/api/github/callback`, with "Request user authorization (OAuth) during installation" on (GitHub then sends users back here after install; the Setup URL is not used)
 - Permissions: Metadata read, Actions read and write, Pull requests read. No Contents permission
 - Events: Installation, Installation repositories, Workflow run, Pull request
 

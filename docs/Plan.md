@@ -13,7 +13,7 @@ A support-to-engineering agent for small software teams:
 
 1. An end user sends a support message to the team's channel (Telegram first).
 2. Fixloop triages it into a question, bug, feature request or incident.
-3. If it needs investigation, Fixloop starts a job in the customer's own GitHub Actions. The job reads their code and queries their database read-only, using the customer's own Anthropic key.
+3. If it needs investigation, Fixloop starts a job in the customer's own GitHub Actions. The job reads their code and queries their database read-only, using the customer's own Claude subscription (Pro, Max, Team or Enterprise) or Anthropic API key.
 4. The job returns a diagnosis and a draft reply. A support agent edits and approves the draft in Fixloop, and Fixloop sends it to the end user.
 5. If the issue is a code bug, a human clicks **Create fix**. A second job edits code, runs tests and opens a pull request. A human reviews and merges it. Fixloop never merges or deploys.
 
@@ -40,7 +40,7 @@ Customers are afraid of a vendor reading their code and data. The architecture i
 | Source code | Customer's GitHub Actions runner | No |
 | Database password | Customer's GitHub Secrets | No |
 | Database rows | Runner → Anthropic, under the customer's key | No by default. Fixloop gets SQL text and row counts only; sharing rows is opt-in |
-| Customer's Anthropic key | Customer's GitHub Secrets | No |
+| Customer's Claude subscription token or Anthropic key | Customer's GitHub Secrets | No |
 | Diagnosis, draft reply, evidence summary | Runner → Fixloop | Yes, with size limits |
 | Code changes | Customer's repo, as a PR | Only file names, line counts and the PR link |
 | Telegram bot token | Fixloop, encrypted at rest | Yes. Fixloop needs it to receive and send messages, and it only controls that bot |
@@ -64,7 +64,7 @@ Hard rules that keep the table true:
 |---|---|
 | Stack | Node + TypeScript everywhere, pnpm as package manager. API: Express 5 + Prisma 6.19 + Postgres (Prisma 7 refuses Node 23, which the founder's machine runs). Frontend: Next.js 16 (App Router) + Tailwind 4. Action: TypeScript, bundled into `dist/index.mjs`, run as a composite action (§8.4) |
 | First channel | Telegram. Slack and live chat come later |
-| Job model key | The customer brings their own Anthropic key, stored in their GitHub Secrets. An org-level secret is recommended so it is set once |
+| Job model credential | The customer brings their own: a Claude subscription token (`claude setup-token`, Pro/Max/Team/Enterprise, secret `CLAUDE_CODE_OAUTH_TOKEN`) or an Anthropic API key (`ANTHROPIC_API_KEY`, org secret recommended). Stored in their GitHub Secrets. If both are set, the subscription token is used. A subscription token is tied to the person who made it, so runs use that person's usage limits |
 | Triage cost | Fixloop pays, using a cheap model: default `claude-haiku-5-5`, configurable by env var |
 | Job agent | Claude Agent SDK (TypeScript). Default model `claude-opus-5-5`, overridable in the repo config |
 | Where DB reads run | The customer's runner, never Fixloop servers. Postgres only for the MVP |
@@ -96,7 +96,7 @@ The frontend calls the API through Next.js rewrites (`/api/*` → API), so the s
 3. **Connect GitHub:** install the Fixloop GitHub App on selected repos. Fixloop verifies the installation belongs to this user (§9).
 4. For each repo, write a one-line description (used for routing) and mark one repo as the **investigation home**, usually the backend. That repo holds the DB secret.
 5. **Add secrets in GitHub:**
-   - `ANTHROPIC_API_KEY`, preferably as an org secret.
+   - One Claude secret: `CLAUDE_CODE_OAUTH_TOKEN` (Claude subscription, from `claude setup-token`) or `ANTHROPIC_API_KEY` (API key, preferably an org secret).
    - `FIXLOOP_DATABASE_URL`, in the investigation-home repo only. It must be a read-only DB user; the docs give the SQL to create one.
 6. Add `.github/workflows/fixloop.yml` (copied from the setup page) and, optionally, `.fixloop.yml`.
 7. Turn on the repo setting **"Allow GitHub Actions to create and approve pull requests"**. Fix jobs need it.
@@ -192,6 +192,7 @@ jobs:
           mode: investigate
           api-url: https://<fixloop-api-host>
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           database-url: ${{ secrets.FIXLOOP_DATABASE_URL }}
   fix:
     if: inputs.mode == 'fix'
@@ -208,6 +209,7 @@ jobs:
           mode: fix
           api-url: https://<fixloop-api-host>
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          claude-code-oauth-token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github-token: ${{ github.token }}
 ```
 
@@ -221,7 +223,8 @@ jobs:
 | `attempt` | yes | From the dispatch |
 | `mode` | yes | `investigate` or `fix`. The server re-checks it against the task |
 | `api-url` | yes | Fixloop API base URL |
-| `anthropic-api-key` | yes | Customer's key. Masked; never logged |
+| `anthropic-api-key` | one of these two | Customer's API key. Masked; never logged |
+| `claude-code-oauth-token` | one of these two | Customer's Claude subscription token from `claude setup-token`. Wins if both are set. Masked; never logged |
 | `database-url` | investigate only | Read-only Postgres URL. If it is set in fix mode, the Action fails |
 | `github-token` | fix only | Used for push and PR creation |
 
@@ -258,7 +261,7 @@ Built-in protected paths that fix jobs may not change: `.github/**`, `**/.env*`,
    - `permissionMode: "dontAsk"` denies anything not pre-approved.
    - **`settingSources: []`** is mandatory. By default the SDK loads `.claude/settings*.json` and CLAUDE.md from the repo, and those files can run hooks (shell commands) without asking. A customer repo is untrusted input.
    - A `hooks.PreToolUse` path guard with `onFailure: "block"`. A hook deny applies in every permission mode.
-   - `env` replaces the subprocess environment entirely. Pass only `PATH`, `HOME`, `ANTHROPIC_API_KEY` and a client-app tag.
+   - `env` replaces the subprocess environment entirely. Pass only `PATH`, `HOME`, one Claude credential (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`) and a client-app tag.
    - `outputFormat: {type: "json_schema", schema}`. The result arrives in the result message's `structured_output`.
    - `maxTurns`, `maxBudgetUsd`, `persistSession: false`, `model`.
    - `pathToClaudeCodeExecutable` points at the runtime binary installed in step 0.
@@ -510,6 +513,7 @@ Each repo ships a `.env.example` with names and descriptions only. The API refus
 - **Investigations see only the investigation-home repo's code.**
 - **End-user identity is not verified by Fixloop.** The draft flags it; the support agent decides.
 - **Runner start-up** takes about 1–3 minutes per job.
+- **Claude subscription tokens.** Anthropic's terms limit third-party products from using claude.ai login or subscription limits unless Anthropic approves. The customer makes and stores the token themselves and Fixloop never receives it, but get written confirmation from Anthropic before charging for this option. A token counts against the usage limits of the person who made it and expires after one year.
 - **Tests in fix jobs run the customer's own test command with network access.** The agent can add or change test files, and they run with a clean environment (no Anthropic key, GitHub token or DB URL). Anyone who can change the repo's tests can already do this; the PR shows every change for review.
 - **Files changed by the install step** (e.g. a lockfile rewritten by `npm install`) end up in the PR. Use a lockfile-respecting install (`npm ci`) to avoid it.
 - **Rate limits are kept in memory per API instance.** Move them to a shared store before running more than one instance.
