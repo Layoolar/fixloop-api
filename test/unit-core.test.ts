@@ -86,3 +86,28 @@ describe("workflow template", () => {
     expect(yml).toContain("claude setup-token");
   });
 });
+
+describe("basic triage (no Fixloop model key)", () => {
+  it("sorts by keywords, sends tickets on to an investigation, and passes strict validation", async () => {
+    const { basicTriage } = await import("../src/triage/basic.js");
+    const { triageResultSchema } = await import("../src/triage/schema.js");
+    const run = (text: string) => {
+      const r = basicTriage({ conversation: [{ direction: "inbound", text, sentAt: new Date() }], repositories: [] });
+      if (!r.ok) throw new Error("expected ok");
+      return triageResultSchema.parse(r.output);
+    };
+    expect(run("Hi, where is my order 1042? It's been 3 days.")).toMatchObject({ category: "question", needs_investigation: true, severity: "low" });
+    expect(run("I used WELCOME10 on order 1045 and was charged $49.00, but my cart said $48.60.")).toMatchObject({
+      needs_investigation: true,
+      severity: "high",
+      suggested_repo_id: null,
+    });
+    expect(run("The app is broken, I get an error on checkout")).toMatchObject({ category: "bug", needs_investigation: true });
+    expect(run("Feature request: dark mode would be nice")).toMatchObject({ category: "feature_request", needs_investigation: false });
+  });
+
+  it("the server starts without ANTHROPIC_API_KEY", () => {
+    const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: "" };
+    expect(loadConfig(env).ANTHROPIC_API_KEY).toBe("");
+  });
+});

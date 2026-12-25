@@ -8,6 +8,7 @@ import { logger } from "./lib/logger.js";
 import { autoInvestigate } from "./tasks/investigate.js";
 import { createOidcVerifier } from "./tasks/oidc.js";
 import { sweepTasks } from "./tasks/service.js";
+import { createBasicTriageClient } from "./triage/basic.js";
 import { createAnthropicTriageClient } from "./triage/client.js";
 import { TriageScheduler } from "./triage/service.js";
 
@@ -32,7 +33,10 @@ export function buildDeps(config: Config): AppDeps {
 
   const triage = new TriageScheduler(
     db,
-    createAnthropicTriageClient({ apiKey: config.ANTHROPIC_API_KEY, model: config.TRIAGE_MODEL }),
+    // No Fixloop model key: keyword triage, and the investigation (on the customer's credential) does the thinking.
+    config.ANTHROPIC_API_KEY
+      ? createAnthropicTriageClient({ apiKey: config.ANTHROPIC_API_KEY, model: config.TRIAGE_MODEL })
+      : createBasicTriageClient(),
     queue,
     (issueId, outcome) => autoInvestigate(db, github, issueId, outcome),
   );

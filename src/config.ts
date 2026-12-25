@@ -28,7 +28,8 @@ const schema = z.object({
   DATABASE_URL: z.string().min(1),
   ENCRYPTION_KEY: base64Key(32),
   SESSION_SECRET: base64Key(32),
-  ANTHROPIC_API_KEY: z.string().min(1),
+  // Optional: without it, triage uses keyword rules (src/triage/basic.ts).
+  ANTHROPIC_API_KEY: z.string().default("").transform((s) => s.trim()),
   TRIAGE_MODEL: z.string().min(1).default("claude-haiku-5-5"),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
