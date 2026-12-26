@@ -12,6 +12,8 @@ const defaults: Record<string, string> = {
   ANTHROPIC_API_KEY: "test-anthropic-key",
   TRIAGE_MODEL: "claude-haiku-5-5",
   GITHUB_APP_ID: "12345",
+  // Tests that need the shared bot set their own fake token.
+  TELEGRAM_SHARED_BOT_TOKEN: "",
   GITHUB_APP_SLUG: "fixloop-test",
   GITHUB_APP_CLIENT_ID: "Iv1.test",
   GITHUB_APP_CLIENT_SECRET: "test-client-secret",

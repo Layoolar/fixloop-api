@@ -31,6 +31,8 @@ const schema = z.object({
   // Optional: without it, triage uses keyword rules (src/triage/basic.ts).
   ANTHROPIC_API_KEY: z.string().default("").transform((s) => s.trim()),
   TRIAGE_MODEL: z.string().min(1).default("claude-haiku-5-5"),
+  // Optional: Fixloop's shared Telegram bot. Customers add it instead of creating their own.
+  TELEGRAM_SHARED_BOT_TOKEN: z.string().default("").transform((s) => s.trim()),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
   GITHUB_APP_PRIVATE_KEY: z.string().default("").transform(normalizePem),

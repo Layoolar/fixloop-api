@@ -30,10 +30,16 @@ const messageSchema = z.object({
   document: fileRef.optional(),
   voice: fileRef.optional(),
   video: fileRef.optional(),
+  // Sent in the old group when it becomes a supergroup (its id changes).
+  migrate_to_chat_id: z.number().optional(),
 });
 export const updateSchema = z.object({
   update_id: z.number(),
   message: messageSchema.optional(),
+  // The bot was added to or removed from a chat (shared bot only).
+  my_chat_member: z
+    .object({ chat: z.object({ id: z.number(), type: z.string().max(32) }), new_chat_member: z.object({ status: z.string().max(32) }) })
+    .optional(),
 });
 export type TelegramUpdate = z.infer<typeof updateSchema>;
 
@@ -80,8 +86,8 @@ async function storeUpdate(db: Db, integration: IntegrationRef, update: Telegram
   ];
   const rawText = (msg.text ?? msg.caption ?? "").trim();
   if (!rawText && attachments.length === 0) return { status: "ignored", reason: "empty" };
-  // In groups, commands (often meant for other bots) are noise.
-  if (isGroup && rawText && isBotCommand(rawText)) return { status: "ignored", reason: "bot_command" };
+  // Bare commands ("/start", or ones meant for other bots in a group) are noise, not issues.
+  if (rawText && isBotCommand(rawText)) return { status: "ignored", reason: "bot_command" };
   const text = rawText.slice(0, MAX_MESSAGE_CHARS) || `[${attachments.map((a) => a.type).join(", ")}]`;
 
   const chatId = String(msg.chat.id);

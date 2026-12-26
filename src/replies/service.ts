@@ -1,10 +1,10 @@
 import type { DraftReply } from "@prisma/client";
 import type { Db } from "../db.js";
 import { audit } from "../lib/audit.js";
-import { decrypt } from "../lib/crypto.js";
 import { conflict, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { TelegramError, type TelegramApi } from "../integrations/telegram/client.js";
+import { botToken } from "../integrations/telegram/shared.js";
 
 // Draft replies (Plan §5.2 steps 6-7). Nothing reaches the end user without a human approving it.
 
@@ -84,7 +84,7 @@ export async function approveAndSend(
 
   let sent: { messageId: number };
   try {
-    sent = await telegram.sendMessage(decrypt(integration.botTokenEnc), {
+    sent = await telegram.sendMessage(botToken(integration), {
       chatId: issue.conversation.externalChatId,
       text: draft.body,
       replyToMessageId: Number.isFinite(replyTo) ? replyTo : undefined,

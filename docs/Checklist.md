@@ -218,3 +218,95 @@
 - [ ] Demo repo with a planted bug + demo Postgres with fake data and a read-only user
 - [ ] Public HTTPS tunnel for local dev (cloudflared or ngrok)
 - [ ] Later: product name, domain, hosting, legal review
+
+---
+
+# Making it sellable (from [Product-Brainstorm.md](Product-Brainstorm.md))
+
+> Added 2026-12-26, in the brainstorm's suggested order (§8 there). Section numbers (§) in this part point to the brainstorm.
+
+## Phase 13: Groups, clients and trust from the group (§4A–D, §5A)
+
+- [x] Group chats: add the bot to a client's group and link the group to a client (Clients page, or a one-time `/link` code)
+- [x] Real issues found without a model (IDs, amounts, "failed / stuck / not working"); greetings and chatter ignored
+- [x] Messages grouped into issues: reply chains, and the same sender within 2 hours
+- [x] The customer's own staff talking in a client group never open or reopen issues
+- [x] Replies in groups: draft only, a person approves, the bot replies to the original message
+- [x] Trust from the group: members of a client's group count as that client's staff; the agent only sees that client's data (scope hint)
+- [x] Live test passed: order 1042 shared, 1044 refused as another client's, the greeting ignored
+- [ ] "Maybe" lane: low-confidence messages wait for a person to accept or ignore
+- [ ] Group by order or transaction ID; a person can split or merge issues; Telegram forum topics as separate streams
+- [ ] Setup page checks the bot can read group messages (admin or privacy off)
+- [ ] Optional "send as me": copy the draft to paste from your own account
+
+## Phase 14: Setup in two steps (§2A–D)
+
+- [x] `npx fixloop init`: browser sign-in, repo choice, workflow file as a pull request, secrets with `gh secret set` (value on stdin, never seen by Fixloop), `claude setup-token`, read-only database user (SQL shown first), the pull-request repo setting, connection test
+- [x] One command per step (`telegram`, `group-link`, `github`, `repos`, `workflow`, `claude`, `database`, `status --json`) so scripts and Claude Code can run them
+- [x] Claude Code skill (plugin in `fixloop-cli`): reads the code to describe repos and find the investigation home; never handles secrets. *Validated with `claude plugin validate`; not yet run by a customer.*
+- [x] Shared Fixloop bot: one click, no BotFather; a customer link for private chats; one-time group codes; a group can't be taken over by another workspace; own bot still possible. *Live test passed: group linked to Acme with `/link`, private chat started from the customer link, both became issues.*
+- [x] Organization secret: the Claude secret saved once for an org's repos (CLI offers it for org-owned repos)
+- [x] Repo descriptions suggested (GitHub description in the CLI; from the code in the skill), investigation home guessed (repo name in the CLI; schema files in the skill)
+- [ ] Publish `fixloop` to npm (founder action: npm account)
+- [ ] Workflow file from the website without the CLI (opt-in, one-time permission for Fixloop to open the PR)
+- [ ] Customers pin `@v1` of the Action instead of a commit (`ACTION_REF` hidden), with "update available"
+- [ ] "Fix it for me" buttons on the Setup page where the fix is an API call
+- [ ] Live ticks on Setup as GitHub reports the secrets and the repo setting
+- [ ] Sandbox workspace with the demo repo, to try before setup
+
+## Phase 15: Who is reporting: directory, vouch and verification (§5B–G)
+
+- [x] People directory: everyone who writes in is remembered; a support agent sets role, client, customer record and "verified"
+- [x] Sharing rules per trust level (unverified, client staff, verified customer, internal); the issue page shows which level applied
+- [ ] "Who is this?" suggestions from the evidence, a Vouch button, and an automatic re-draft without a new run
+- [ ] Other ways to link people: client owner invites teammates with a link, CSV import, lookup rule (e.g. `customers.telegram_id`)
+- [ ] Self-verification: one-time code to the email or phone on file, or a signed link from the customer's app
+- [ ] Approval rules: a second approver for sensitive drafts (refund, chargeback, KYC, account data)
+- [ ] Internal reporters skip the customer reply and go straight to diagnosis and fix
+
+## Phase 16: Team group in Telegram and instant acknowledgement (§4D–E)
+
+- [x] A group can be linked as your own team's group (`/link` code with "team")
+- [ ] Team group gets alerts: new issue, draft ready, PR opened
+- [ ] Approve / Edit / Discard buttons on drafts in the team group
+- [ ] Instant "we're on it" acknowledgement in client chats (per client, can be turned off)
+
+## Phase 17: Many repos and databases (§3)
+
+- [ ] "System": a group of repos, imported from a `.code-workspace` file, a GitHub topic or tick boxes
+- [ ] Hub mode: one job reads every repo of the system, using the customer's own small GitHub App (key stays in their secrets)
+- [ ] Service map built from env var names, client base URLs and compose files; shown and editable
+- [ ] Several databases (one read-only secret each); the agent picks the right one
+- [ ] Cross-repo fixes as one change set (linked PRs, merge order, one status)
+- [ ] Fallback without hub mode: chained investigations, repo to repo
+
+## Phase 18: Worth paying for (§6)
+
+- [ ] Close the loop: when the fix is merged and deployed, every reporter is told (a person approves the message)
+- [ ] Duplicates: new reports join the open issue ("3 clients affected"); severity rises with reporters
+- [ ] Dashboard: first-reply time, resolution time, drafts sent unchanged, PRs merged, hours saved; weekly summary
+- [ ] Knowledge: docs, runbooks and past resolved issues as context; learn from draft edits; playbooks per issue type
+- [ ] Logs and errors (Sentry, Datadog, CloudWatch, Loki), read-only in the customer's Actions
+- [ ] Replies in the reporter's language
+- [ ] Follow-up answers from known facts, without a full new run
+- [ ] Faster runs: cache the Claude Code install and dependencies
+
+## Phase 19: Before the first paid contract (§7)
+
+- [ ] Model billing decision: Anthropic approval for the subscription token, or the customer's API key as the paid default, or bundled usage (founder decision)
+- [ ] Roles: owner, admin, support agent, developer, viewer
+- [ ] Audit log export and retention settings (auto-delete messages after N days)
+- [ ] PII redaction before anything is stored in Fixloop
+- [ ] Data-flow page: what stays in GitHub, what Fixloop stores, what Anthropic sees
+- [ ] SSO / SAML and SCIM for larger buyers
+- [ ] Legal (DPA, terms, subprocessors), then SOC 2; data region choice; status page
+- [ ] Final product name, domain and bot name (founder decision; not "Centry")
+
+## Phase 20: Then
+
+- [ ] Slack Connect shared channels
+- [ ] Helpdesk internal notes: Zendesk, Intercom, Freshdesk, HubSpot
+- [ ] WhatsApp, email, Discord
+- [ ] Issues to Linear, Jira or GitHub Issues; on-call alerts; assignment, SLAs and priorities
+- [ ] Private databases: self-hosted runner guide, or a small connector the customer runs
+- [ ] MySQL, then MongoDB

@@ -40,6 +40,7 @@ Environment (all required unless a default is shown; see `.env.example`):
 | `SESSION_SECRET` | 32 random bytes, base64 |
 | `ANTHROPIC_API_KEY` | Fixloop's own key, used only for triage |
 | `TRIAGE_MODEL` | default `claude-haiku-5-5` |
+| `TELEGRAM_SHARED_BOT_TOKEN` | optional: Fixloop's shared bot (BotFather: `/setprivacy` → Disable). Webhook is set at startup |
 | `GITHUB_APP_ID`, `GITHUB_APP_SLUG` | from the GitHub App page |
 | `GITHUB_APP_PRIVATE_KEY` | PEM, with `\n` for newlines or base64 of the whole file |
 | `GITHUB_APP_CLIENT_ID`, `GITHUB_APP_CLIENT_SECRET` | from the GitHub App page |

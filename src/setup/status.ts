@@ -31,10 +31,10 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
   const tgError = telegram.find((t) => t.status === "error");
   steps.push(
     tgActive
-      ? { key: "telegram", state: "done", detail: `@${tgActive.botUsername} connected` }
+      ? { key: "telegram", state: "done", detail: tgActive.kind === "shared" ? `Using the Fixloop bot @${tgActive.botUsername}` : `@${tgActive.botUsername} connected` }
       : tgError
         ? { key: "telegram", state: "action_needed", detail: `@${tgError.botUsername} stopped working`, fix: "The bot token was revoked or changed. Disconnect it and connect again with the current token from @BotFather." }
-        : { key: "telegram", state: "todo", detail: "No bot connected", fix: "Create a bot with @BotFather (/newbot) and paste its token." },
+        : { key: "telegram", state: "todo", detail: "No bot connected", fix: "Use the Fixloop bot, or create your own with @BotFather (/newbot) and paste its token." },
   );
 
   const ghActive = installs.filter((i) => i.status === "active");

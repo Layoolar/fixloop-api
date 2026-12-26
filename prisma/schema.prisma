@@ -102,18 +102,61 @@ enum IntegrationStatus {
   error
 }
 
+/// own: the workspace's own bot (token stored here). shared: Fixloop's bot, used by many workspaces.
+enum TelegramBotKind {
+  own
+  shared
+}
+
 model TelegramIntegration {
-  id                String            @id @default(cuid())
+  id                String              @id @default(cuid())
   workspaceId       String
+  kind              TelegramBotKind     @default(own)
   botId             String
   botUsername       String
+  /// Empty for the shared bot: its token comes from TELEGRAM_SHARED_BOT_TOKEN.
   botTokenEnc       String
   webhookSecretHash String
-  status            IntegrationStatus @default(active)
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
-  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  /// Shared bot only: the code in this workspace's t.me/<bot>?start=<code> link for private chats.
+  startCode         String?             @unique
+  status            IntegrationStatus   @default(active)
+  createdAt         DateTime            @default(now())
+  updatedAt         DateTime            @updatedAt
+  workspace         Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversations     Conversation[]
+  chatRoutes        TelegramChatRoute[]
+  linkCodes         TelegramLinkCode[]
+
+  @@index([workspaceId])
+}
+
+/// Shared bot only: which workspace a Telegram chat belongs to. One chat, one workspace.
+model TelegramChatRoute {
+  id            String              @id @default(cuid())
+  chatId        String              @unique
+  integrationId String
+  workspaceId   String
+  createdAt     DateTime            @default(now())
+  updatedAt     DateTime            @updatedAt
+  integration   TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId])
+}
+
+/// A one-time code that ties a group to a workspace (and optionally a client) when posted with /start or /link.
+model TelegramLinkCode {
+  id              String              @id @default(cuid())
+  workspaceId     String
+  integrationId   String
+  codeHash        String              @unique
+  clientId        String?
+  audience        ChatAudience        @default(customer)
+  createdByUserId String
+  expiresAt       DateTime
+  usedAt          DateTime?
+  usedInChatId    String?
+  createdAt       DateTime            @default(now())
+  integration     TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
 }

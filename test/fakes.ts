@@ -59,7 +59,12 @@ export class FakeTelegram implements TelegramApi {
   failSetWebhook = false;
   private nextMessageId = 1000;
 
+  /** Extra bots by token, e.g. a shared bot with its own id. */
+  bots = new Map<string, { id: number; username: string }>();
+
   async getMe(token: string) {
+    const extra = this.bots.get(token);
+    if (extra) return extra;
     if (token !== VALID_BOT_TOKEN && !token.startsWith("1234567890:")) throw new TelegramError("Unauthorized", 401);
     return { id: 1234567890, username: "fixloop_test_bot" };
   }
