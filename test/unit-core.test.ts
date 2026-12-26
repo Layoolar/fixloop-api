@@ -104,10 +104,25 @@ describe("basic triage (no Fixloop model key)", () => {
     });
     expect(run("The app is broken, I get an error on checkout")).toMatchObject({ category: "bug", needs_investigation: true });
     expect(run("Feature request: dark mode would be nice")).toMatchObject({ category: "feature_request", needs_investigation: false });
+    const withStart = basicTriage({ conversation: [{ direction: "inbound", text: "/start", sentAt: new Date() }, { direction: "inbound", text: "Where is order 1042?", sentAt: new Date() }], repositories: [] });
+    expect(withStart.ok && (withStart.output as { summary: string }).summary).toBe("Where is order 1042?");
   });
 
   it("the server starts without ANTHROPIC_API_KEY", () => {
     const env: NodeJS.ProcessEnv = { ...process.env, ANTHROPIC_API_KEY: "" };
     expect(loadConfig(env).ANTHROPIC_API_KEY).toBe("");
+  });
+});
+
+describe("agent output schema", () => {
+  it("has no $schema tag and no draft 2020-12 keywords, so Claude Code's checker accepts it", async () => {
+    const { modelOutputSchema } = await import("../src/tasks/runner.js");
+    const { investigationModelOutput, fixModelOutput } = await import("../src/tasks/contract.js");
+    for (const s of [investigationModelOutput, fixModelOutput]) {
+      const json = JSON.stringify(modelOutputSchema(s));
+      expect(json).not.toContain("$schema");
+      expect(json).not.toMatch(/"prefixItems"|"\$defs"|"unevaluatedProperties"/);
+      expect(modelOutputSchema(s)).toMatchObject({ type: "object" });
+    }
   });
 });

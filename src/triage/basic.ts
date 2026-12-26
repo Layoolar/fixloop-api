@@ -12,7 +12,9 @@ const MONEY = /\b(charged?|payment|refund|card|invoice|billing|\$\d)/i;
 export function basicTriage(input: TriageInput): TriageCallResult {
   const text = input.conversation
     .filter((m) => m.direction === "inbound")
-    .map((m) => m.text)
+    .map((m) => m.text.trim())
+    // Bot commands like /start carry no meaning for triage.
+    .filter((t) => t && !/^\/[a-z_]+(@\w+)?$/i.test(t))
     .join("\n")
     .trim();
   const category = INCIDENT.test(text) ? "incident" : BUG.test(text) ? "bug" : FEATURE.test(text) ? "feature_request" : "question";

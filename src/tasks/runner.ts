@@ -116,6 +116,15 @@ export async function authenticateJobToken(db: Db, header: string | undefined, t
   return { task, attempt: rest };
 }
 
+/**
+ * JSON Schema for the agent's structured output. Claude Code validates it with a draft-07 checker
+ * and rejects a draft 2020-12 `$schema` tag, so emit draft-07 and drop the tag.
+ */
+export function modelOutputSchema(schema: z.ZodType): Record<string, unknown> {
+  const { $schema: _drop, ...rest } = z.toJSONSchema(schema, { target: "draft-7" }) as Record<string, unknown>;
+  return rest;
+}
+
 function requireCurrent(ctx: RunnerContext) {
   if (ctx.attempt.state === "superseded" || ctx.attempt.state === "expired") {
     throw conflict("This attempt is no longer current", "attempt_superseded");
@@ -146,8 +155,7 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
       : [];
 
   const policy = task.type === "fix" ? FIX_POLICY : task.type === "investigate" ? INVESTIGATE_POLICY : CONNECTION_TEST_POLICY;
-  const outputSchema =
-    task.type === "fix" ? z.toJSONSchema(fixModelOutput) : task.type === "investigate" ? z.toJSONSchema(investigationModelOutput) : null;
+  const outputSchema = task.type === "fix" ? modelOutputSchema(fixModelOutput) : task.type === "investigate" ? modelOutputSchema(investigationModelOutput) : null;
 
   return {
     contractVersion: CONTRACT_VERSION,
