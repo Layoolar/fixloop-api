@@ -40,6 +40,7 @@ async function seedIssue(texts: string[] = ["My payment failed"]) {
   const conversation = await db.conversation.create({
     data: { workspaceId: ws.id, integrationId: integration.id, externalChatId: "1" },
   });
+  const issue = await db.issue.create({ data: { workspaceId: ws.id, conversationId: conversation.id } });
   let i = 0;
   for (const text of texts) {
     i += 1;
@@ -47,6 +48,7 @@ async function seedIssue(texts: string[] = ["My payment failed"]) {
       data: {
         workspaceId: ws.id,
         conversationId: conversation.id,
+        issueId: issue.id,
         direction: "inbound",
         text,
         sentAt: new Date(Date.now() + i * 1000),
@@ -54,7 +56,6 @@ async function seedIssue(texts: string[] = ["My payment failed"]) {
       },
     });
   }
-  const issue = await db.issue.create({ data: { workspaceId: ws.id, conversationId: conversation.id } });
   return { ws, issue, conversation };
 }
 

@@ -14,6 +14,7 @@ const patchBody = z
   .object({
     name: z.string().trim().min(1).max(100).optional(),
     autoInvestigate: z.boolean().optional(),
+    clientScopeHint: z.string().trim().max(500).nullable().optional(),
   })
   .strict();
 
@@ -34,7 +35,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
       orderBy: { createdAt: "asc" },
     });
     res.json({
-      workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate },
+      workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint },
       members: members.map((m) => ({ ...m.user, role: m.role })),
     });
   });
@@ -50,7 +51,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
       action: "workspace.updated",
       metadata: { fields: Object.keys(body) },
     });
-    res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate } });
+    res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint } });
   });
 
   // Deletes the workspace and all its data. The owner types the workspace name to confirm.

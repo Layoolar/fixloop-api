@@ -4,10 +4,10 @@ import type { TriageCallResult, TriageClient, TriageInput } from "./client.js";
 // category and severity; every ticket is sent on to an investigation, which runs in the customer's
 // own runner with their own Claude credential and does the real diagnosis.
 
-const BUG = /\b(bug|broken|error|crash(ed|es)?|not working|doesn'?t work|wrong|incorrect|overcharg\w*|charged (twice|double|more)|double[- ]charged|failed|failing|fails)\b/i;
-const INCIDENT = /\b(outage|down for everyone|everyone|all (users|customers)|site is down|can'?t log ?in)\b/i;
+export const BUG = /\b(bug|broken|error|crash(ed|es)?|not working|doesn'?t work|wrong|incorrect|overcharg\w*|charged (twice|double|more)|double[- ]charged|failed|failing|fails)\b/i;
+export const INCIDENT = /\b(outage|down for everyone|everyone|all (users|customers)|site is down|can'?t log ?in)\b/i;
 const FEATURE = /\b(feature request|would be (nice|great)|can you add|please add|wish)\b/i;
-const MONEY = /\b(charged?|payment|refund|card|invoice|billing|\$\d)/i;
+export const MONEY = /\b(charged?|payment|refund|card|invoice|billing|\$\d)/i;
 
 export function basicTriage(input: TriageInput): TriageCallResult {
   const text = input.conversation

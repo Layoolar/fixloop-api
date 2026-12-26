@@ -24,7 +24,7 @@ export async function triageIssue(db: Db, client: TriageClient, issueId: string)
 
   const [messages, repos] = await Promise.all([
     db.message.findMany({
-      where: { conversationId: issue.conversationId, workspaceId: issue.workspaceId },
+      where: { issueId: issue.id, workspaceId: issue.workspaceId },
       orderBy: { sentAt: "desc" },
       take: TRIAGE_MESSAGE_WINDOW,
     }),

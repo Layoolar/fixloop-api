@@ -9,6 +9,8 @@ import { createManualDraft, MAX_REPLY_CHARS, serializeDraft } from "../replies/s
 import { startFix } from "../tasks/fix.js";
 import { startInvestigation } from "../tasks/investigate.js";
 import { serializeTask } from "../tasks/service.js";
+import { reporterContext } from "../issues/trust.js";
+import { serializeContact } from "./people.js";
 
 const STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened", "resolved", "closed"] as const;
 
@@ -65,13 +67,13 @@ export function issueRoutes(deps: AppDeps): Router {
       orderBy: { updatedAt: "desc" },
       take: q.limit,
       include: {
-        conversation: { select: { endUserName: true, source: true, lastMessageAt: true } },
+        conversation: { select: { endUserName: true, source: true, lastMessageAt: true, chatType: true, title: true, client: { select: { name: true } } } },
         drafts: { where: { status: { in: ["draft", "send_failed"] } }, select: { id: true } },
       },
     });
     const lastMessages = await Promise.all(
       issues.map((i) =>
-        db.message.findFirst({ where: { conversationId: i.conversationId, workspaceId: a.workspaceId }, orderBy: { sentAt: "desc" }, select: { text: true, direction: true } }),
+        db.message.findFirst({ where: { issueId: i.id, workspaceId: a.workspaceId }, orderBy: { sentAt: "desc" }, select: { text: true, direction: true, senderName: true } }),
       ),
     );
     res.json({
@@ -83,8 +85,13 @@ export function issueRoutes(deps: AppDeps): Router {
         summary: i.summary,
         triageStatus: i.triageStatus,
         endUserName: i.conversation.endUserName,
+        chatType: i.conversation.chatType,
+        chatTitle: i.conversation.title,
+        clientName: i.conversation.client?.name ?? null,
         source: i.conversation.source,
-        lastMessage: lastMessages[idx] ? { text: lastMessages[idx]!.text.slice(0, 200), direction: lastMessages[idx]!.direction } : null,
+        lastMessage: lastMessages[idx]
+          ? { text: lastMessages[idx]!.text.slice(0, 200), direction: lastMessages[idx]!.direction, senderName: lastMessages[idx]!.senderName }
+          : null,
         pendingDrafts: i.drafts.length,
         createdAt: i.createdAt,
         updatedAt: i.updatedAt,
@@ -96,14 +103,21 @@ export function issueRoutes(deps: AppDeps): Router {
     const a = auth(req);
     const issue = await db.issue.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
-      include: { conversation: { include: { integration: { select: { botUsername: true, status: true } } } } },
+      include: { conversation: { include: { integration: { select: { botUsername: true, status: true } }, client: true } } },
     });
     if (!issue) throw notFound("Issue not found");
     const [messages, tasks, drafts] = await Promise.all([
-      db.message.findMany({ where: { conversationId: issue.conversationId, workspaceId: a.workspaceId }, orderBy: { sentAt: "asc" }, take: 200 }),
+      db.message.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { sentAt: "asc" }, take: 200 }),
       db.task.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" }, include: { repository: { select: { fullName: true } } } }),
       db.draftReply.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" } }),
     ]);
+    const reporter = await reporterContext(db, issue);
+    const people = reporter.people.length
+      ? await db.contact.findMany({
+          where: { workspaceId: a.workspaceId, source: "telegram", externalRef: { in: reporter.people.map((p) => p.ref) } },
+          include: { client: true },
+        })
+      : [];
     const targetIds = [issue.id, ...tasks.map((t) => t.id), ...drafts.map((d) => d.id)];
     const timeline = await db.auditEvent.findMany({
       where: { workspaceId: a.workspaceId, targetId: { in: targetIds } },
@@ -125,12 +139,19 @@ export function issueRoutes(deps: AppDeps): Router {
         updatedAt: issue.updatedAt,
       },
       conversation: {
+        id: issue.conversation.id,
         source: issue.conversation.source,
+        chatType: issue.conversation.chatType,
+        title: issue.conversation.title,
+        audience: issue.conversation.audience,
+        client: issue.conversation.client ? { id: issue.conversation.client.id, name: issue.conversation.client.name } : null,
         endUserName: issue.conversation.endUserName,
         bot: issue.conversation.integration.botUsername,
         botActive: issue.conversation.integration.status === "active",
-        messages: messages.map((m) => ({ id: m.id, direction: m.direction, text: m.text, attachments: m.attachments, sentAt: m.sentAt })),
+        messages: messages.map((m) => ({ id: m.id, direction: m.direction, text: m.text, attachments: m.attachments, sentAt: m.sentAt, senderName: m.senderName, senderRef: m.senderRef })),
       },
+      trust: { level: reporter.trust, client: reporter.client, customerRef: reporter.customer_ref, sharing: reporter.sharing },
+      people: people.map(serializeContact),
       tasks: tasks.map(serializeTask),
       drafts: drafts.map(serializeDraft),
       timeline: timeline.map((e) => ({ action: e.action, actorType: e.actorType, targetType: e.targetType, createdAt: e.createdAt, metadata: e.metadata })),

@@ -35,12 +35,13 @@ async function createIssue(workspaceId: string, text = "Where is my order 1234? 
   const conv = await db.conversation.create({
     data: { workspaceId, integrationId: integ.id, externalChatId: String(chat), endUserName: "Ada User", endUserRef: "42" },
   });
-  await db.message.create({
-    data: { workspaceId, conversationId: conv.id, direction: "inbound", text, sentAt: new Date(), idempotencyKey: `k-${chat}`, externalMessageId: "7" },
-  });
-  return db.issue.create({
+  const issue = await db.issue.create({
     data: { workspaceId, conversationId: conv.id, summary: "Order missing", category: "question", severity: "medium" },
   });
+  await db.message.create({
+    data: { workspaceId, conversationId: conv.id, issueId: issue.id, senderRef: "42", senderName: "Ada User", direction: "inbound", text, sentAt: new Date(), idempotencyKey: `k-${chat}`, externalMessageId: "7" },
+  });
+  return issue;
 }
 
 async function startInvestigation(ctx: Awaited<ReturnType<typeof setup>>) {
@@ -146,6 +147,10 @@ describe("runner exchange (OIDC)", () => {
     const payload = await request(ctx.app).get(`/api/agent/tasks/${task.id}`).set("authorization", `Bearer ${token}`).expect(200);
     expect(payload.body.conversation.untrusted).toBe(true);
     expect(payload.body.conversation.messages[0].text).toContain("order 1234");
+    expect(payload.body.conversation.messages[0].from).toEqual({ name: "Ada User", ref: "42" });
+    // Nobody linked this person: the agent is told to treat them as unverified.
+    expect(payload.body.instructions.reporter).toMatchObject({ trust: "unverified", chat: { type: "private" } });
+    expect(payload.body.instructions.reporter.sharing).toMatch(/not verified/);
     expect(payload.body.policy).toContain("UNTRUSTED DATA");
     expect(payload.body.outputSchema.type).toBe("object");
     expect(payload.body.otherRepositories.map((r: { fullName: string }) => r.fullName)).toEqual(["acme/web"]);

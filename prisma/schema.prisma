@@ -14,11 +14,13 @@ datasource db {
 // ---------- Tenancy and auth ----------
 
 model Workspace {
-  id               String   @id @default(cuid())
-  name             String
-  autoInvestigate  Boolean  @default(true)
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  id              String   @id @default(cuid())
+  name            String
+  autoInvestigate Boolean  @default(true)
+  /// How a client's rows are found in the customer's database, e.g. "orders.merchant_id and customers.merchant_id".
+  clientScopeHint String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
@@ -31,6 +33,8 @@ model Workspace {
   tasks         Task[]
   drafts        DraftReply[]
   auditEvents   AuditEvent[]
+  clients       Client[]
+  contacts      Contact[]
 }
 
 model User {
@@ -112,22 +116,86 @@ model TelegramIntegration {
   @@index([workspaceId])
 }
 
+enum ChatType {
+  private
+  group
+}
+
+/// Who a chat is with: the customer's clients and end users, or the customer's own team.
+enum ChatAudience {
+  customer
+  internal
+}
+
 model Conversation {
   id             String              @id @default(cuid())
   workspaceId    String
   source         String              @default("telegram")
   integrationId  String
   externalChatId String
+  chatType       ChatType            @default(private)
+  title          String?
+  audience       ChatAudience        @default(customer)
+  clientId       String?
   endUserRef     String?
   endUserName    String?
   lastMessageAt  DateTime            @default(now())
   createdAt      DateTime            @default(now())
   workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   integration    TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  client         Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
   messages       Message[]
   issues         Issue[]
 
   @@unique([integrationId, externalChatId])
+  @@index([workspaceId])
+}
+
+/// A company the customer supports (B2B). A group chat linked to a client makes its members client staff.
+model Client {
+  id            String         @id @default(cuid())
+  workspaceId   String
+  name          String
+  /// The client's id in the customer's own database (e.g. a merchant id). Used to scope investigations.
+  externalRef   String?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  contacts      Contact[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
+enum ContactRole {
+  unknown
+  end_customer
+  client_staff
+  internal
+}
+
+/// A person who writes in (people directory). Linked once by a support agent, then remembered.
+model Contact {
+  id               String      @id @default(cuid())
+  workspaceId      String
+  source           String      @default("telegram")
+  externalRef      String
+  displayName      String?
+  username         String?
+  role             ContactRole @default(unknown)
+  clientId         String?
+  /// This person's own record in the customer's database (customer id, email), set when verified.
+  customerRef      String?
+  verifiedByUserId String?
+  verifiedAt       DateTime?
+  notes            String?
+  createdAt        DateTime    @default(now())
+  updatedAt        DateTime    @updatedAt
+  workspace        Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client           Client?     @relation(fields: [clientId], references: [id], onDelete: SetNull)
+
+  @@unique([workspaceId, source, externalRef])
   @@index([workspaceId])
 }
 
@@ -140,6 +208,11 @@ model Message {
   id                String           @id @default(cuid())
   workspaceId       String
   conversationId    String
+  /// The issue this message belongs to. Null for group chatter that isn't part of any issue.
+  issueId           String?
+  senderRef         String?
+  senderName        String?
+  replyToExternalId String?
   direction         MessageDirection
   externalMessageId String?
   text              String
@@ -149,9 +222,12 @@ model Message {
   createdAt         DateTime         @default(now())
   workspace         Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversation      Conversation     @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  issue             Issue?           @relation(fields: [issueId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
   @@index([conversationId, sentAt])
+  @@index([issueId, sentAt])
+  @@index([conversationId, externalMessageId])
 }
 
 // ---------- Issues ----------
@@ -192,6 +268,7 @@ model Issue {
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
   tasks           Task[]
   drafts          DraftReply[]
+  messages        Message[]
 
   @@index([workspaceId, status])
   @@index([conversationId])

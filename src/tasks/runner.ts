@@ -20,6 +20,7 @@ import type { OidcClaims } from "./oidc.js";
 import { CONNECTION_TEST_POLICY, FIX_POLICY, INVESTIGATE_POLICY } from "./prompts.js";
 import { onTaskCompleted } from "./outcomes.js";
 import { finishTask } from "./service.js";
+import { reporterContext } from "../issues/trust.js";
 
 const JOB_TOKEN_PREFIX = "fljt_";
 
@@ -141,7 +142,7 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
     : null;
   const messages = issue
     ? await db.message.findMany({
-        where: { conversationId: issue.conversationId, workspaceId: task.workspaceId },
+        where: { issueId: issue.id, workspaceId: task.workspaceId },
         orderBy: { sentAt: "desc" },
         take: LIMITS.conversationMessages,
       })
@@ -153,6 +154,9 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
           select: { fullName: true, description: true },
         })
       : [];
+
+  // Read at run time, so a retry after a support agent links someone uses the new trust level.
+  const reporter = issue && task.type === "investigate" ? await reporterContext(db, issue) : null;
 
   const policy = task.type === "fix" ? FIX_POLICY : task.type === "investigate" ? INVESTIGATE_POLICY : CONNECTION_TEST_POLICY;
   const outputSchema = task.type === "fix" ? modelOutputSchema(fixModelOutput) : task.type === "investigate" ? modelOutputSchema(investigationModelOutput) : null;
@@ -175,11 +179,16 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
       ? {
           untrusted: true,
           source: issue.conversation.source,
-          endUser: { name: issue.conversation.endUserName, ref: issue.conversation.endUserRef },
-          messages: messages.reverse().map((m) => ({ direction: m.direction, text: m.text, sentAt: m.sentAt })),
+          endUser: { name: issue.conversation.endUserName ?? issue.conversation.title, ref: issue.conversation.endUserRef },
+          messages: messages.reverse().map((m) => ({
+            direction: m.direction,
+            text: m.text,
+            sentAt: m.sentAt,
+            from: m.direction === "inbound" ? { name: m.senderName, ref: m.senderRef } : { name: "support team", ref: null },
+          })),
         }
       : null,
-    instructions: task.instructions,
+    instructions: reporter ? { ...(task.instructions as Record<string, unknown>), reporter } : task.instructions,
     policy,
     outputSchema,
     limits: {

@@ -75,8 +75,9 @@ export async function approveAndSend(
   if (claimed.count === 0) throw conflict(`This draft is already ${draft.status === "draft" ? "being sent" : draft.status}`, "invalid_state");
   await audit(db, { workspaceId, actorType: "user", actorId: userId, action: "draft.approved", targetType: "draft", targetId: draft.id });
 
+  // Reply to the latest message of this issue (in a group, other issues' messages are interleaved).
   const lastInbound = await db.message.findFirst({
-    where: { conversationId: issue.conversationId, direction: "inbound" },
+    where: { issueId: issue.id, direction: "inbound" },
     orderBy: { sentAt: "desc" },
   });
   const replyTo = lastInbound?.externalMessageId ? Number(lastInbound.externalMessageId) : undefined;
@@ -106,6 +107,7 @@ export async function approveAndSend(
       data: {
         workspaceId,
         conversationId: issue.conversationId,
+        issueId: issue.id,
         direction: "outbound",
         externalMessageId: String(sent.messageId),
         text: draft.body,

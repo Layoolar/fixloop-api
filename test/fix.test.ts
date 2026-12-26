@@ -23,10 +23,10 @@ async function setup() {
   chat += 1;
   const integ = await db.telegramIntegration.create({ data: { workspaceId: user.workspaceId, botId: "1", botUsername: "b", botTokenEnc: "x", webhookSecretHash: "y" } });
   const conv = await db.conversation.create({ data: { workspaceId: user.workspaceId, integrationId: integ.id, externalChatId: String(chat), endUserName: "Ada", endUserRef: "42" } });
-  await db.message.create({
-    data: { workspaceId: user.workspaceId, conversationId: conv.id, direction: "inbound", text: "Checkout total is wrong", sentAt: new Date(), idempotencyKey: `fx-${chat}`, externalMessageId: "7" },
-  });
   const issue = await db.issue.create({ data: { workspaceId: user.workspaceId, conversationId: conv.id, summary: "Checkout total wrong", category: "bug", severity: "high" } });
+  await db.message.create({
+    data: { workspaceId: user.workspaceId, conversationId: conv.id, issueId: issue.id, direction: "inbound", text: "Checkout total is wrong", sentAt: new Date(), idempotencyKey: `fx-${chat}`, externalMessageId: "7" },
+  });
   return { github, app, user, repo, issue };
 }
 

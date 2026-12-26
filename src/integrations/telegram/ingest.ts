@@ -1,9 +1,12 @@
-import { Prisma } from "@prisma/client";
+import { Prisma, type Issue } from "@prisma/client";
 import { z } from "zod";
 import type { Db } from "../../db.js";
 import { audit } from "../../lib/audit.js";
+import { isBotCommand, looksLikeIssue } from "../../triage/detect.js";
 
 export const MAX_MESSAGE_CHARS = 4000;
+/** In a group, a sender's next message joins their open issue if it comes within this window. */
+export const GROUP_FOLLOW_UP_MS = 2 * 60 * 60 * 1000;
 
 // Only the fields we use. Everything else in the update is ignored (Plan §10: store only what is needed).
 const userSchema = z.object({
@@ -11,13 +14,15 @@ const userSchema = z.object({
   is_bot: z.boolean().optional(),
   first_name: z.string().max(256).optional(),
   last_name: z.string().max(256).optional(),
+  username: z.string().max(64).optional(),
 });
 const fileRef = z.object({ file_id: z.string().max(256) });
 const messageSchema = z.object({
   message_id: z.number(),
   date: z.number(),
-  chat: z.object({ id: z.number(), type: z.string().max(32) }),
+  chat: z.object({ id: z.number(), type: z.string().max(32), title: z.string().max(256).optional() }),
   from: userSchema.optional(),
+  reply_to_message: z.object({ message_id: z.number(), from: userSchema.optional() }).optional(),
   // Cut, not rejected: a rejected update would make Telegram retry it forever.
   text: z.string().transform((s) => s.slice(0, MAX_MESSAGE_CHARS)).optional(),
   caption: z.string().transform((s) => s.slice(0, MAX_MESSAGE_CHARS)).optional(),
@@ -35,15 +40,22 @@ export type TelegramUpdate = z.infer<typeof updateSchema>;
 export type IngestResult =
   | { status: "duplicate" }
   | { status: "ignored"; reason: string }
-  | { status: "stored"; issueId: string; issueCreated: boolean; conversationId: string };
+  | {
+      status: "stored";
+      /** Null for group chatter that isn't part of any issue. */
+      issueId: string | null;
+      issueCreated: boolean;
+      conversationId: string;
+      /** False when nothing new needs triage (chatter, or the customer's own staff talking in a client group). */
+      needsTriage: boolean;
+    };
 
-const OPEN_STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened"] as const;
+export const OPEN_STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened"] as const;
+const isOpen = (i: Pick<Issue, "status">) => (OPEN_STATUSES as readonly string[]).includes(i.status);
 
-export async function ingestTelegramUpdate(
-  db: Db,
-  integration: { id: string; workspaceId: string },
-  update: TelegramUpdate,
-): Promise<IngestResult> {
+type IntegrationRef = { id: string; workspaceId: string; botUsername?: string };
+
+export async function ingestTelegramUpdate(db: Db, integration: IntegrationRef, update: TelegramUpdate): Promise<IngestResult> {
   try {
     return await storeUpdate(db, integration, update);
   } catch (err) {
@@ -53,14 +65,12 @@ export async function ingestTelegramUpdate(
   }
 }
 
-async function storeUpdate(
-  db: Db,
-  integration: { id: string; workspaceId: string },
-  update: TelegramUpdate,
-): Promise<IngestResult> {
+async function storeUpdate(db: Db, integration: IntegrationRef, update: TelegramUpdate): Promise<IngestResult> {
   const msg = update.message;
   if (!msg) return { status: "ignored", reason: "not_a_message" };
   if (msg.from?.is_bot) return { status: "ignored", reason: "from_bot" };
+  const isGroup = msg.chat.type === "group" || msg.chat.type === "supergroup";
+  if (!isGroup && msg.chat.type !== "private") return { status: "ignored", reason: "unsupported_chat" };
 
   const attachments = [
     ...(msg.photo?.length ? [{ type: "photo", fileId: msg.photo[msg.photo.length - 1]!.file_id }] : []),
@@ -70,11 +80,18 @@ async function storeUpdate(
   ];
   const rawText = (msg.text ?? msg.caption ?? "").trim();
   if (!rawText && attachments.length === 0) return { status: "ignored", reason: "empty" };
+  // In groups, commands (often meant for other bots) are noise.
+  if (isGroup && rawText && isBotCommand(rawText)) return { status: "ignored", reason: "bot_command" };
   const text = rawText.slice(0, MAX_MESSAGE_CHARS) || `[${attachments.map((a) => a.type).join(", ")}]`;
 
   const chatId = String(msg.chat.id);
   const sentAt = new Date(msg.date * 1000);
-  const endUserName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" ").slice(0, 200) || null;
+  const senderRef = msg.from ? String(msg.from.id) : null;
+  const senderName = [msg.from?.first_name, msg.from?.last_name].filter(Boolean).join(" ").slice(0, 200) || null;
+  const title = isGroup ? (msg.chat.title?.slice(0, 200) ?? null) : null;
+  const bot = integration.botUsername?.toLowerCase();
+  const addressesBot =
+    !!bot && (rawText.toLowerCase().includes(`@${bot}`) || msg.reply_to_message?.from?.username?.toLowerCase() === bot);
 
   return db.$transaction(async (tx) => {
     // Dedupe by (integration, update_id) in the same transaction, so a failed store can be retried.
@@ -87,17 +104,83 @@ async function storeUpdate(
         workspaceId: integration.workspaceId,
         integrationId: integration.id,
         externalChatId: chatId,
-        endUserRef: msg.from ? String(msg.from.id) : null,
-        endUserName,
+        chatType: isGroup ? "group" : "private",
+        title,
+        endUserRef: isGroup ? null : senderRef,
+        endUserName: isGroup ? null : senderName,
         lastMessageAt: sentAt,
       },
-      update: { lastMessageAt: sentAt, ...(endUserName ? { endUserName } : {}) },
+      update: {
+        lastMessageAt: sentAt,
+        ...(isGroup ? { chatType: "group" as const, ...(title ? { title } : {}) } : senderName ? { endUserName: senderName } : {}),
+      },
     });
+
+    // People directory: everyone who writes in is remembered, so a support agent links them once.
+    const contact = senderRef
+      ? await tx.contact.upsert({
+          where: { workspaceId_source_externalRef: { workspaceId: integration.workspaceId, source: "telegram", externalRef: senderRef } },
+          create: { workspaceId: integration.workspaceId, externalRef: senderRef, displayName: senderName, username: msg.from?.username ?? null },
+          update: { ...(senderName ? { displayName: senderName } : {}), ...(msg.from?.username ? { username: msg.from.username } : {}) },
+        })
+      : null;
+    // The customer's own team talking in a client group: context for an issue, never a new one.
+    const staffInClientChat = contact?.role === "internal" && conversation.audience === "customer";
+
+    let issue: Issue | null = null;
+    if (!isGroup) {
+      issue = await tx.issue.findFirst({
+        where: { conversationId: conversation.id, status: { in: [...OPEN_STATUSES] } },
+        orderBy: { createdAt: "desc" },
+      });
+    } else {
+      // 1. A reply to a message that belongs to an open issue joins that issue.
+      if (msg.reply_to_message) {
+        const parent = await tx.message.findFirst({
+          where: { conversationId: conversation.id, externalMessageId: String(msg.reply_to_message.message_id) },
+          include: { issue: true },
+        });
+        if (parent?.issue && isOpen(parent.issue)) issue = parent.issue;
+      }
+      // 2. The same person writing again soon continues their open issue.
+      if (!issue && senderRef) {
+        const recent = await tx.message.findFirst({
+          where: {
+            conversationId: conversation.id,
+            senderRef,
+            sentAt: { gte: new Date(sentAt.getTime() - GROUP_FOLLOW_UP_MS) },
+            issue: { status: { in: [...OPEN_STATUSES] } },
+          },
+          orderBy: { sentAt: "desc" },
+          include: { issue: true },
+        });
+        if (recent?.issue) issue = recent.issue;
+      }
+    }
+
+    let issueCreated = false;
+    const opensIssue = !isGroup || (!staffInClientChat && (addressesBot || looksLikeIssue(text)));
+    if (!issue && opensIssue) {
+      issue = await tx.issue.create({ data: { workspaceId: integration.workspaceId, conversationId: conversation.id } });
+      issueCreated = true;
+      await audit(tx, {
+        workspaceId: integration.workspaceId,
+        actorType: "system",
+        action: "issue.created",
+        targetType: "issue",
+        targetId: issue.id,
+        metadata: { source: "telegram", chat: isGroup ? "group" : "private" },
+      });
+    }
 
     await tx.message.create({
       data: {
         workspaceId: integration.workspaceId,
         conversationId: conversation.id,
+        issueId: issue?.id ?? null,
+        senderRef,
+        senderName,
+        replyToExternalId: msg.reply_to_message ? String(msg.reply_to_message.message_id) : null,
         direction: "inbound",
         externalMessageId: String(msg.message_id),
         text,
@@ -107,28 +190,17 @@ async function storeUpdate(
       },
     });
 
-    let issue = await tx.issue.findFirst({
-      where: { conversationId: conversation.id, status: { in: [...OPEN_STATUSES] } },
-      orderBy: { createdAt: "desc" },
-    });
-    let issueCreated = false;
-    if (!issue) {
-      issue = await tx.issue.create({
-        data: { workspaceId: integration.workspaceId, conversationId: conversation.id },
-      });
-      issueCreated = true;
-      await audit(tx, {
-        workspaceId: integration.workspaceId,
-        actorType: "system",
-        action: "issue.created",
-        targetType: "issue",
-        targetId: issue.id,
-        metadata: { source: "telegram" },
-      });
-    } else if (issue.status === "replied") {
+    if (issue && !issueCreated) {
       // The end user wrote back after we replied: the issue needs attention again.
-      issue = await tx.issue.update({ where: { id: issue.id }, data: { status: "open" } });
+      const reopen = issue.status === "replied" && !staffInClientChat;
+      issue = await tx.issue.update({ where: { id: issue.id }, data: { updatedAt: new Date(), ...(reopen ? { status: "open" as const } : {}) } });
     }
-    return { status: "stored" as const, issueId: issue.id, issueCreated, conversationId: conversation.id };
+    return {
+      status: "stored" as const,
+      issueId: issue?.id ?? null,
+      issueCreated,
+      conversationId: conversation.id,
+      needsTriage: !!issue && !staffInClientChat,
+    };
   });
 }

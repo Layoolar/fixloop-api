@@ -12,7 +12,7 @@ export function telegramWebhookRoutes(deps: AppDeps): Router {
   r.post("/:integrationId", async (req, res) => {
     const integration = await db.telegramIntegration.findFirst({
       where: { id: String(req.params.integrationId), status: "active" },
-      select: { id: true, workspaceId: true, webhookSecretHash: true },
+      select: { id: true, workspaceId: true, webhookSecretHash: true, botUsername: true },
     });
     if (!integration) throw notFound();
 
@@ -28,7 +28,7 @@ export function telegramWebhookRoutes(deps: AppDeps): Router {
     const result = await ingestTelegramUpdate(db, integration, parsed.data);
     if (result.status === "stored") {
       logger.info({ issueId: result.issueId, created: result.issueCreated }, "telegram message stored");
-      deps.onInboundMessage?.(result.issueId);
+      if (result.issueId && result.needsTriage) deps.onInboundMessage?.(result.issueId);
     }
     res.json({ ok: true, status: result.status });
   });

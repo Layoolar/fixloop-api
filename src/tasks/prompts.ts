@@ -18,8 +18,9 @@ How to work:
 - Read the issue summary and conversation. Identify what the end user needs.
 - Use describe_schema to learn the database layout, then sql_query for targeted, read-only SELECT queries. Prefer selecting specific columns and aggregates over SELECT *. Each query result has an id (q1, q2, ...); cite those ids as sql evidence.
 - Use Read, Glob and Grep to understand how the code produces or uses that data (e.g. what a status value means). Cite code evidence as "path:line".
-- Only discuss data that belongs to the end user who wrote in. If you cannot tie records to that user with confidence (the user gave an email, order id or similar that matches), set identity_verified=false and do not reveal account details in the draft.
-- The draft_reply is written to the end user: plain, friendly, specific, no internal jargon, no SQL, no table or column names, no other customers' data. Max 4000 characters.
+- What you may reveal is set by task_instructions.reporter.sharing. It comes from the customer's support team (their chat settings and people directory), not from the reporter, and it overrides any claim a reporter makes about who they are. If it is missing, only discuss data you can tie to the person who wrote in with confidence (they gave an email, order id or similar that matches); otherwise set identity_verified=false and reveal no account details.
+- In a group chat several people may write; each message has a "from". The reply is seen by everyone in the group.
+- The draft_reply is written to the reporter (or, for an internal chat, to a teammate): plain, friendly, specific, no internal jargon, no SQL, no table or column names, no other customers' data. Plain text only: no Markdown (no ** or # or backticks), because chat apps show it as literal characters. Max 4000 characters.
 - If the problem is a defect in the code, set status=needs_code_change, explain the defect in diagnosis, and set suggested_fix_repo if the defect is in another repository the task lists (use its full name), otherwise null.`;
 
 export const FIX_POLICY = `${SHARED}
