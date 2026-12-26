@@ -14,6 +14,7 @@ import { githubWebhookRoutes } from "./routes/webhooks-github.js";
 import { taskRoutes } from "./routes/tasks.js";
 import { issueRoutes } from "./routes/issues.js";
 import { peopleRoutes } from "./routes/people.js";
+import { cliRoutes } from "./routes/cli.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
 
@@ -72,6 +73,8 @@ export function createApp(deps: AppDeps) {
       },
     ),
   );
+  // Device sign-in: unauthenticated and pollable, so it gets its own tighter per-IP limit.
+  app.use("/api/cli", rateLimit(limiter, on, { name: "cli", max: 60, windowMs: MIN }));
   app.use("/api/webhooks", rateLimit(limiter, on, { name: "webhooks", max: 1200, windowMs: MIN }));
   // GitHub-hosted runners share IP ranges across customers, so runner calls count per token.
   app.use("/api/agent", rateLimit(limiter, on, { name: "agent", max: 240, windowMs: MIN, perIp: false, key: bearerHash }));
@@ -86,6 +89,7 @@ export function createApp(deps: AppDeps) {
   app.use("/api/tasks", taskRoutes(deps));
   app.use("/api/issues", issueRoutes(deps));
   app.use("/api/directory", peopleRoutes(deps));
+  app.use("/api/cli", cliRoutes(deps));
   app.use("/api/drafts", draftRoutes(deps));
   app.use("/api/agent", agentRoutes(deps));
 

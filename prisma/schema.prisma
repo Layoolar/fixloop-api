@@ -35,6 +35,7 @@ model Workspace {
   auditEvents   AuditEvent[]
   clients       Client[]
   contacts      Contact[]
+  cliTokens     CliToken[]
 }
 
 model User {
@@ -46,6 +47,7 @@ model User {
 
   memberships Membership[]
   sessions    Session[]
+  cliTokens   CliToken[]
 }
 
 enum Role {
@@ -495,4 +497,38 @@ model AuditEvent {
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, createdAt])
+}
+
+// ---------- Setup CLI sign-in ----------
+
+/// Browser sign-in for the CLI (device flow). The CLI holds the device code; the person approves the short user code in the app.
+model CliLogin {
+  id             String    @id @default(cuid())
+  deviceCodeHash String    @unique
+  userCode       String    @unique
+  label          String?
+  userId         String?
+  workspaceId    String?
+  approvedAt     DateTime?
+  consumedAt     DateTime?
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+}
+
+/// A token the CLI uses instead of a session cookie. Only its SHA-256 is stored.
+model CliToken {
+  id          String    @id @default(cuid())
+  userId      String
+  workspaceId String
+  tokenHash   String    @unique
+  label       String?
+  expiresAt   DateTime
+  lastUsedAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([workspaceId])
 }
