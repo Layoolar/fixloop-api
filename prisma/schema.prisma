@@ -21,6 +21,10 @@ model Workspace {
   clientScopeHint    String?
   /// How to recognise a chat user in the customer's database, e.g. "customers.telegram_username matches the Telegram username".
   identityLookupHint String?
+  /// Send "we got this" right away when a new issue comes in from a customer chat.
+  ackEnabled         Boolean  @default(true)
+  /// Custom acknowledgement text; null = the default.
+  ackText            String?
   createdAt          DateTime @default(now())
   updatedAt          DateTime @updatedAt
 
@@ -38,6 +42,7 @@ model Workspace {
   clients       Client[]
   contacts      Contact[]
   cliTokens     CliToken[]
+  telegramUsers TelegramUserLink[]
 }
 
 model User {
@@ -50,6 +55,7 @@ model User {
   memberships Membership[]
   sessions    Session[]
   cliTokens   CliToken[]
+  telegramIds TelegramUserLink[]
 }
 
 enum Role {
@@ -121,6 +127,8 @@ model TelegramIntegration {
   webhookSecretHash String
   /// Shared bot only: the code in this workspace's t.me/<bot>?start=<code> link for private chats.
   startCode         String?             @unique
+  /// Bumped when the webhook settings change (e.g. new update types), so startup can refresh old ones.
+  webhookVersion    Int                 @default(1)
   status            IntegrationStatus   @default(active)
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
@@ -183,6 +191,63 @@ model TelegramLinkCode {
   @@index([workspaceId])
 }
 
+/// A Fixloop user's own Telegram account, so they can approve drafts from the team group.
+model TelegramUserLink {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  telegramUserId String
+  username       String?
+  displayName    String?
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@unique([workspaceId, telegramUserId])
+}
+
+/// One-time code a user sends the bot ("/me <code>" or the t.me start link) to link their Telegram account.
+model TelegramUserCode {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  codeHash    String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
+enum TeamAlertKind {
+  new_issue
+  draft
+  pr
+  edit_prompt
+}
+
+/// A message the bot posted in a team group, so it can be updated (buttons removed, "Sent by ...") later.
+model TeamAlert {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  kind              TeamAlertKind
+  issueId           String?
+  draftId           String?
+  externalMessageId String
+  /// The card's text, so it can be shown again with a status line under it.
+  text              String
+  /// Edit prompts: the Telegram user who asked to edit.
+  forTelegramUserId String?
+  usedAt            DateTime?
+  createdAt         DateTime      @default(now())
+  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalMessageId])
+  @@index([draftId])
+}
+
 enum ChatType {
   private
   group
@@ -213,6 +278,7 @@ model Conversation {
   client         Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
   messages       Message[]
   issues         Issue[]
+  teamAlerts     TeamAlert[]
 
   @@unique([integrationId, externalChatId])
   @@index([workspaceId])
@@ -231,6 +297,8 @@ model Client {
   conversations Conversation[]
   contacts      Contact[]
   invites       ClientInvite[]
+  /// Instant acknowledgement for this client's chats; null = follow the workspace setting.
+  ackEnabled    Boolean?
 
   @@unique([workspaceId, name])
   @@index([workspaceId])

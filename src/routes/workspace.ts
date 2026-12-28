@@ -9,6 +9,7 @@ import { SESSION_COOKIE } from "../auth/session.js";
 import { setupStatus } from "../setup/status.js";
 import { deleteWorkspace } from "../workspace/delete.js";
 import { ACTIVE_STATES } from "../tasks/service.js";
+import { DEFAULT_ACK } from "../integrations/telegram/team.js";
 
 const patchBody = z
   .object({
@@ -16,8 +17,22 @@ const patchBody = z
     autoInvestigate: z.boolean().optional(),
     clientScopeHint: z.string().trim().max(500).nullable().optional(),
     identityLookupHint: z.string().trim().max(500).nullable().optional(),
+    ackEnabled: z.boolean().optional(),
+    ackText: z.string().trim().max(500).nullable().optional(),
   })
   .strict();
+
+type WsRow = { id: string; name: string; autoInvestigate: boolean; clientScopeHint: string | null; identityLookupHint: string | null; ackEnabled: boolean; ackText: string | null };
+const wsView = (ws: WsRow) => ({
+  id: ws.id,
+  name: ws.name,
+  autoInvestigate: ws.autoInvestigate,
+  clientScopeHint: ws.clientScopeHint,
+  identityLookupHint: ws.identityLookupHint,
+  ackEnabled: ws.ackEnabled,
+  ackText: ws.ackText,
+  defaultAckText: DEFAULT_ACK,
+});
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_PREFIX = "flinv_";
@@ -35,9 +50,10 @@ export function workspaceRoutes(deps: AppDeps): Router {
       include: { user: { select: { id: true, email: true, name: true } } },
       orderBy: { createdAt: "asc" },
     });
+    const linked = new Set((await db.telegramUserLink.findMany({ where: { workspaceId: a.workspaceId }, select: { userId: true } })).map((l) => l.userId));
     res.json({
-      workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint, identityLookupHint: ws.identityLookupHint },
-      members: members.map((m) => ({ ...m.user, role: m.role })),
+      workspace: wsView(ws),
+      members: members.map((m) => ({ ...m.user, role: m.role, telegramLinked: linked.has(m.user.id) })),
     });
   });
 
@@ -52,7 +68,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
       action: "workspace.updated",
       metadata: { fields: Object.keys(body) },
     });
-    res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint, identityLookupHint: ws.identityLookupHint } });
+    res.json({ workspace: wsView(ws) });
   });
 
   // Deletes the workspace and all its data. The owner types the workspace name to confirm.

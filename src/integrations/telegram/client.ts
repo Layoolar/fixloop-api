@@ -6,11 +6,36 @@ export interface TelegramBotInfo {
   username: string;
 }
 
+/** An inline button under a message: pressing it sends callbackData back to the webhook, or opens url. */
+export type InlineButton = { text: string; callbackData: string } | { text: string; url: string };
+
+export interface SendOptions {
+  chatId: string;
+  text: string;
+  replyToMessageId?: number;
+  /** Rows of inline buttons. */
+  buttons?: InlineButton[][];
+  /** Ask the reader's app to open a reply to this message (used for "send the new text"). */
+  forceReply?: boolean;
+}
+
 export interface TelegramApi {
   getMe(token: string): Promise<TelegramBotInfo>;
   setWebhook(token: string, opts: { url: string; secretToken: string; allowedUpdates: string[] }): Promise<void>;
   deleteWebhook(token: string): Promise<void>;
-  sendMessage(token: string, opts: { chatId: string; text: string; replyToMessageId?: number }): Promise<{ messageId: number }>;
+  sendMessage(token: string, opts: SendOptions): Promise<{ messageId: number }>;
+  /** Replaces a message's text; buttons are removed unless given again. */
+  editMessageText(token: string, opts: { chatId: string; messageId: number; text: string; buttons?: InlineButton[][] }): Promise<void>;
+  /** Ends the button's loading spinner, optionally with a short notice or a pop-up. */
+  answerCallbackQuery(token: string, opts: { callbackQueryId: string; text?: string; showAlert?: boolean }): Promise<void>;
+}
+
+function keyboard(buttons: InlineButton[][] | undefined) {
+  return {
+    inline_keyboard: (buttons ?? []).map((row) =>
+      row.map((b) => ("url" in b ? { text: b.text, url: b.url } : { text: b.text, callback_data: b.callbackData })),
+    ),
+  };
 }
 
 export class TelegramError extends Error {
@@ -72,8 +97,25 @@ export function createTelegramClient(baseUrl = "https://api.telegram.org"): Tele
         ...(opts.replyToMessageId
           ? { reply_parameters: { message_id: opts.replyToMessageId, allow_sending_without_reply: true } }
           : {}),
+        ...(opts.buttons?.length ? { reply_markup: keyboard(opts.buttons) } : {}),
+        ...(opts.forceReply ? { reply_markup: { force_reply: true, selective: true } } : {}),
       });
       return { messageId: r.message_id };
+    },
+    async editMessageText(token, opts) {
+      await call(token, "editMessageText", {
+        chat_id: opts.chatId,
+        message_id: opts.messageId,
+        text: opts.text,
+        reply_markup: keyboard(opts.buttons),
+      });
+    },
+    async answerCallbackQuery(token, opts) {
+      await call(token, "answerCallbackQuery", {
+        callback_query_id: opts.callbackQueryId,
+        ...(opts.text ? { text: opts.text.slice(0, 200) } : {}),
+        ...(opts.showAlert ? { show_alert: true } : {}),
+      });
     },
   };
 }

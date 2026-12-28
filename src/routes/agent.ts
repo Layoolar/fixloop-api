@@ -3,6 +3,7 @@ import type { AppDeps } from "../deps.js";
 import { unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { eventBody, exchangeBody, resultBody } from "../tasks/contract.js";
+import { alertTaskFinished } from "../integrations/telegram/team.js";
 import { authenticateJobToken, buildTaskPayload, exchangeJobToken, recordEvent, recordResult } from "../tasks/runner.js";
 
 /** Runner endpoints (Plan §13). No session: OIDC for the exchange, a job token for the rest. */
@@ -40,7 +41,10 @@ export function agentRoutes(deps: AppDeps): Router {
     const ctx = await authenticateJobToken(db, req.get("authorization"), String(req.params.id));
     const body = resultBody.parse(req.body);
     const out = await recordResult(db, ctx, body, req.rawBody?.length ?? 0);
-    if (!out.duplicate) deps.onTaskFinished?.(ctx.task.id);
+    if (!out.duplicate) {
+      deps.onTaskFinished?.(ctx.task.id);
+      await alertTaskFinished(deps, ctx.task.id);
+    }
     res.json(out);
   });
 

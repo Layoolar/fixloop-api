@@ -11,6 +11,7 @@ import { startInvestigation } from "../tasks/investigate.js";
 import { serializeTask } from "../tasks/service.js";
 import { reporterContext } from "../issues/trust.js";
 import { vouchReporter } from "../issues/vouch.js";
+import { syncDraftCards } from "../integrations/telegram/team.js";
 import { serializeContact } from "./people.js";
 
 const STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened", "resolved", "closed"] as const;
@@ -205,6 +206,7 @@ export function issueRoutes(deps: AppDeps): Router {
     const a = auth(req);
     const { customerRef } = z.object({ customerRef: z.string().trim().min(1).max(200) }).strict().parse(req.body);
     const out = await vouchReporter(db, { workspaceId: a.workspaceId, issueId: String(req.params.id), userId: a.userId, customerRef });
+    if (out.draft) await syncDraftCards(deps, out.draft.id).catch(() => undefined);
     res.json({ redrafted: out.redrafted, draft: out.draft ? serializeDraft(out.draft) : null });
   });
 

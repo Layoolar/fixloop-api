@@ -40,6 +40,15 @@ export const updateSchema = z.object({
   my_chat_member: z
     .object({ chat: z.object({ id: z.number(), type: z.string().max(32) }), new_chat_member: z.object({ status: z.string().max(32) }) })
     .optional(),
+  // A button under one of the bot's messages was pressed (team group Approve / Edit / Discard).
+  callback_query: z
+    .object({
+      id: z.string().max(128),
+      from: userSchema,
+      message: z.object({ message_id: z.number(), chat: z.object({ id: z.number(), type: z.string().max(32) }) }).optional(),
+      data: z.string().max(64).optional(),
+    })
+    .optional(),
 });
 export type TelegramUpdate = z.infer<typeof updateSchema>;
 

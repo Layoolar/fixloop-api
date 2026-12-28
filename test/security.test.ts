@@ -57,6 +57,7 @@ async function richWorkspace(app: ReturnType<typeof makeApp>, telegram: FakeTele
   const fix = (await user.agent.post(`/api/issues/${issue.id}/fix`).send({ repositoryId: repo.id }).expect(201)).body.task;
   const fixToken = (await runnerToken(app, fix.id, "fix")).body.token as string;
   const invite = (await user.agent.post("/api/workspace/invites").expect(201)).body.invite;
+  telegram.sent.length = 0; // the instant acknowledgement
   return { user, telegramId, issue, repo, installation, inv, draft, fix, fixToken, invite };
 }
 

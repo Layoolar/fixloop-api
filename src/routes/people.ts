@@ -18,6 +18,8 @@ const clientBody = z
   .object({
     name: z.string().trim().min(1).max(120),
     externalRef: z.string().trim().max(200).nullable().optional(),
+    /** Instant acknowledgement in this client's chats: true/false, or null to follow the workspace. */
+    ackEnabled: z.boolean().nullable().optional(),
   })
   .strict();
 
@@ -43,6 +45,7 @@ export function serializeClient(c: Client & { _count?: { conversations: number; 
     id: c.id,
     name: c.name,
     externalRef: c.externalRef,
+    ackEnabled: c.ackEnabled,
     chats: c._count?.conversations ?? undefined,
     people: c._count?.contacts ?? undefined,
     createdAt: c.createdAt,
@@ -108,7 +111,11 @@ export function peopleRoutes(deps: AppDeps): Router {
     if (!c) throw notFound("Client not found");
     const updated = await db.client.update({
       where: { id: c.id },
-      data: { ...(body.name ? { name: body.name } : {}), ...(body.externalRef !== undefined ? { externalRef: body.externalRef || null } : {}) },
+      data: {
+        ...(body.name ? { name: body.name } : {}),
+        ...(body.externalRef !== undefined ? { externalRef: body.externalRef || null } : {}),
+        ...(body.ackEnabled !== undefined ? { ackEnabled: body.ackEnabled } : {}),
+      },
     });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.updated", targetType: "client", targetId: c.id, metadata: { fields: Object.keys(body) } });
     res.json({ client: serializeClient(updated) });

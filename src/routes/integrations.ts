@@ -7,7 +7,8 @@ import { badRequest, conflict, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import { looksLikeBotToken, TelegramError } from "../integrations/telegram/client.js";
-import { groupLink, LINK_CODE_TTL_MS, newLinkCode, newStartCode, sharedBotInfo, startLink } from "../integrations/telegram/shared.js";
+import { groupLink, LINK_CODE_TTL_MS, newLinkCode, newStartCode, OWN_ALLOWED_UPDATES, OWN_WEBHOOK_VERSION, sharedBotInfo, startLink } from "../integrations/telegram/shared.js";
+import { newUserCode, USER_CODE_TTL_MS } from "../integrations/telegram/team.js";
 
 const connectBody = z.object({ botToken: z.string().trim().min(1).max(200) }).strict();
 const groupLinkBody = z
@@ -41,7 +42,14 @@ export function integrationRoutes(deps: AppDeps): Router {
       where: { workspaceId: a.workspaceId, status: { not: "removed" } },
       select: { id: true, accountLogin: true, accountType: true, status: true, createdAt: true },
     });
-    res.json({ telegram: tg.map(tgView), github: installations, sharedBot: shared ? { username: shared.username } : null });
+    const me = await db.telegramUserLink.findUnique({ where: { workspaceId_userId: { workspaceId: a.workspaceId, userId: a.userId } } });
+    res.json({
+      telegram: tg.map(tgView),
+      github: installations,
+      sharedBot: shared ? { username: shared.username } : null,
+      // Your own Telegram account, linked so you can approve from the team group.
+      me: me ? { linked: true, username: me.username, displayName: me.displayName } : { linked: false },
+    });
   });
 
   r.post("/telegram", async (req, res) => {
@@ -72,13 +80,14 @@ export function integrationRoutes(deps: AppDeps): Router {
         botUsername: bot.username,
         botTokenEnc: encrypt(botToken),
         webhookSecretHash: sha256(secret),
+        webhookVersion: OWN_WEBHOOK_VERSION,
       },
     });
     try {
       await telegram.setWebhook(botToken, {
         url: `${config.PUBLIC_API_URL}/api/webhooks/telegram/${integration.id}`,
         secretToken: secret,
-        allowedUpdates: ["message"],
+        allowedUpdates: OWN_ALLOWED_UPDATES,
       });
     } catch (err) {
       await db.telegramIntegration.delete({ where: { id: integration.id } });
@@ -155,6 +164,24 @@ export function integrationRoutes(deps: AppDeps): Router {
   });
 
   // New private-chat link; the old one stops working. Chats already started keep working.
+  // A one-time code that links your own Telegram account: open the link, or send "/me <code>" to the bot.
+  r.post("/telegram/me-link", async (req, res) => {
+    const a = auth(req);
+    const integration = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
+    if (!integration) throw conflict("Connect a Telegram bot first.", "no_telegram");
+    const code = newUserCode();
+    const expiresAt = new Date(Date.now() + USER_CODE_TTL_MS);
+    await db.telegramUserCode.create({ data: { workspaceId: a.workspaceId, userId: a.userId, codeHash: sha256(code), expiresAt } });
+    res.status(201).json({ link: startLink(integration.botUsername, code), command: `/me ${code}`, botUsername: integration.botUsername, expiresAt });
+  });
+
+  r.delete("/telegram/me-link", async (req, res) => {
+    const a = auth(req);
+    const out = await db.telegramUserLink.deleteMany({ where: { workspaceId: a.workspaceId, userId: a.userId } });
+    if (out.count) await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "telegram.user_unlinked" });
+    res.json({ ok: true });
+  });
+
   r.post("/telegram/:id/start-link", async (req, res) => {
     const a = auth(req);
     const integration = await db.telegramIntegration.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId, status: "active", kind: "shared" } });

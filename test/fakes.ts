@@ -1,6 +1,6 @@
 import type { DispatchResult, GitHubApi, GitHubInstallationInfo, GitHubRepo } from "../src/integrations/github/client.js";
 import { GitHubError } from "../src/integrations/github/client.js";
-import type { TelegramApi } from "../src/integrations/telegram/client.js";
+import type { InlineButton, SendOptions, TelegramApi } from "../src/integrations/telegram/client.js";
 
 export class FakeGitHub implements GitHubApi {
   installations = new Map<number, { info: GitHubInstallationInfo; repos: GitHubRepo[] }>();
@@ -54,7 +54,10 @@ export const VALID_BOT_TOKEN = "1234567890:AAH_test_token_abcdefghijklmnopqrstuv
 
 export class FakeTelegram implements TelegramApi {
   webhooks = new Map<string, { url: string; secretToken: string }>();
-  sent: Array<{ token: string; chatId: string; text: string; replyToMessageId?: number }> = [];
+  sent: Array<{ token: string; chatId: string; text: string; replyToMessageId?: number; buttons?: InlineButton[][]; forceReply?: boolean; messageId?: number }> = [];
+  edits: Array<{ token: string; chatId: string; messageId: number; text: string; buttons?: InlineButton[][] }> = [];
+  answers: Array<{ callbackQueryId: string; text?: string; showAlert?: boolean }> = [];
+  webhookUpdates = new Map<string, string[]>();
   failSend = false;
   failSetWebhook = false;
   private nextMessageId = 1000;
@@ -68,17 +71,35 @@ export class FakeTelegram implements TelegramApi {
     if (token !== VALID_BOT_TOKEN && !token.startsWith("1234567890:")) throw new TelegramError("Unauthorized", 401);
     return { id: 1234567890, username: "fixloop_test_bot" };
   }
-  async setWebhook(token: string, opts: { url: string; secretToken: string }) {
+  async setWebhook(token: string, opts: { url: string; secretToken: string; allowedUpdates?: string[] }) {
     if (this.failSetWebhook) throw new TelegramError("bad webhook");
     this.webhooks.set(token, { url: opts.url, secretToken: opts.secretToken });
+    this.webhookUpdates.set(token, opts.allowedUpdates ?? []);
   }
   async deleteWebhook(token: string) {
     this.webhooks.delete(token);
   }
-  async sendMessage(token: string, opts: { chatId: string; text: string; replyToMessageId?: number }) {
+  async sendMessage(token: string, opts: SendOptions) {
     if (this.failSend) throw new TelegramError("Forbidden: bot was blocked by the user", 403);
-    this.sent.push({ token, ...opts });
-    return { messageId: this.nextMessageId++ };
+    const messageId = this.nextMessageId++;
+    // Only the fields a test set, so toEqual on plain sends keeps working.
+    const entry: (typeof this.sent)[number] = { token, chatId: opts.chatId, text: opts.text };
+    if (opts.replyToMessageId !== undefined) entry.replyToMessageId = opts.replyToMessageId;
+    if (opts.buttons) entry.buttons = opts.buttons;
+    if (opts.forceReply) entry.forceReply = true;
+    Object.defineProperty(entry, "messageId", { value: messageId, enumerable: false });
+    this.sent.push(entry);
+    return { messageId };
+  }
+  async editMessageText(token: string, opts: { chatId: string; messageId: number; text: string; buttons?: InlineButton[][] }) {
+    this.edits.push({ token, ...opts });
+  }
+  async answerCallbackQuery(_token: string, opts: { callbackQueryId: string; text?: string; showAlert?: boolean }) {
+    this.answers.push(opts);
+  }
+  /** Messages sent to one chat. */
+  to(chatId: string | number) {
+    return this.sent.filter((m) => m.chatId === String(chatId));
   }
 }
 

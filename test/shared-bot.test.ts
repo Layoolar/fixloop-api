@@ -118,7 +118,7 @@ describe("shared bot", () => {
     await post(msg({ chatId: 42, text: `/start ${b.code}` })).expect(200);
     await post(msg({ chatId: 42, text: "Where is order 5? It never arrived" })).expect(200);
     expect(await db.issue.count({ where: { workspaceId: b.user.workspaceId } })).toBe(1);
-    expect(await db.message.count({ where: { workspaceId: a.user.workspaceId } })).toBe(1);
+    expect(await db.message.count({ where: { workspaceId: a.user.workspaceId, direction: "inbound" } })).toBe(1);
 
     // A's team replies: it goes out with the shared bot's token.
     const draft = await a.user.agent.post(`/api/issues/${issueA.id}/drafts`).send({ body: "Refunded, sorry!" }).expect(201);

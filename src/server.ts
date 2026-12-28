@@ -2,7 +2,7 @@ import "dotenv/config";
 import { createApp } from "./app.js";
 import { loadConfig } from "./config.js";
 import { logger } from "./lib/logger.js";
-import { registerSharedWebhook } from "./integrations/telegram/shared.js";
+import { refreshOwnWebhooks, registerSharedWebhook } from "./integrations/telegram/shared.js";
 import { buildDeps, startSweeper } from "./runtime.js";
 
 function main() {
@@ -19,6 +19,7 @@ function main() {
   const server = app.listen(config.PORT, () => logger.info({ port: config.PORT }, "api listening"));
   const stopSweeper = startSweeper(deps);
   void registerSharedWebhook(deps);
+  void refreshOwnWebhooks(deps).catch(() => undefined);
 
   const shutdown = () => {
     stopSweeper();

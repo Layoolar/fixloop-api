@@ -76,7 +76,7 @@ describe("telegram integration", () => {
     await post(update).expect(200);
     const again = await post(update);
     expect(again.body.status).toBe("duplicate");
-    expect(await db.message.count()).toBe(1);
+    expect(await db.message.count({ where: { direction: "inbound" } })).toBe(1);
   });
 
   it("attaches follow-up messages to the open issue and reopens a replied issue", async () => {
@@ -84,7 +84,7 @@ describe("telegram integration", () => {
     await post(tgUpdate({ chatId: 3, text: "first" }));
     await post(tgUpdate({ chatId: 3, text: "second" }));
     expect(await db.issue.count()).toBe(1);
-    expect(await db.message.count()).toBe(2);
+    expect(await db.message.count({ where: { direction: "inbound" } })).toBe(2);
 
     await db.issue.updateMany({ data: { status: "replied" } });
     await post(tgUpdate({ chatId: 3, text: "still broken" }));
