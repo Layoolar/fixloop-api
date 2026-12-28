@@ -29,8 +29,18 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
         where: { issueId: task.issueId!, status: "draft", taskId: { not: null } },
         data: { status: "discarded" },
       });
+      const identity = result.identity as { candidates?: Array<{ customer_ref: string; name: string | null; reason: string }>; draft_if_verified?: string | null } | null | undefined;
+      const candidates = identity?.candidates?.filter((c) => c.customer_ref?.trim()).slice(0, 3) ?? [];
       const draft = await tx.draftReply.create({
-        data: { workspaceId: task.workspaceId, issueId: task.issueId!, taskId: task.id, body: body.slice(0, 4000) },
+        data: {
+          workspaceId: task.workspaceId,
+          issueId: task.issueId!,
+          taskId: task.id,
+          body: body.slice(0, 4000),
+          // Held back until a support agent confirms who the reporter is (POST /api/issues/:id/vouch).
+          ifVerifiedBody: candidates.length && identity?.draft_if_verified?.trim() ? identity.draft_if_verified.trim().slice(0, 4000) : null,
+          identityCandidates: candidates.length ? candidates : undefined,
+        },
       });
       await tx.issue.updateMany({
         where: { id: task.issueId!, status: { in: ["investigating", "open"] } },

@@ -10,6 +10,7 @@ import { startFix } from "../tasks/fix.js";
 import { startInvestigation } from "../tasks/investigate.js";
 import { serializeTask } from "../tasks/service.js";
 import { reporterContext } from "../issues/trust.js";
+import { vouchReporter } from "../issues/vouch.js";
 import { serializeContact } from "./people.js";
 
 const STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened", "resolved", "closed"] as const;
@@ -197,6 +198,14 @@ export function issueRoutes(deps: AppDeps): Router {
       notes: body.notes,
     });
     res.status(created ? 201 : 200).json({ task: serializeTask(task), created });
+  });
+
+  // "Who is this?": a support agent confirms which customer the reporter is.
+  r.post("/:id/vouch", async (req, res) => {
+    const a = auth(req);
+    const { customerRef } = z.object({ customerRef: z.string().trim().min(1).max(200) }).strict().parse(req.body);
+    const out = await vouchReporter(db, { workspaceId: a.workspaceId, issueId: String(req.params.id), userId: a.userId, customerRef });
+    res.json({ redrafted: out.redrafted, draft: out.draft ? serializeDraft(out.draft) : null });
   });
 
   // A human-written reply, e.g. when the investigation failed or wasn't needed.

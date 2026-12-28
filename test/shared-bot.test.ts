@@ -172,6 +172,18 @@ describe("shared bot", () => {
     expect(await db.issue.count({ where: { workspaceId: b.user.workspaceId } })).toBe(1);
   });
 
+  it("a client invite link routes the chat and marks the person as client staff", async () => {
+    const { app, post, lastText } = setup();
+    const a = await useShared(app, "shopa");
+    const c = await a.user.agent.post("/api/directory/clients").send({ name: "Acme" }).expect(201);
+    const link = await a.user.agent.post(`/api/directory/clients/${c.body.client.id}/invite-link`).send({}).expect(201);
+    expect(link.body.url).toMatch(/^https:\/\/t\.me\/fixloop_shared_bot\?start=i/);
+    await post(msg({ chatId: 61, from: 61, text: `/start ${new URL(link.body.url).searchParams.get("start")}` })).expect(200);
+    expect(lastText()).toMatch(/set up as Acme staff with shopa workspace/);
+    expect(await db.telegramChatRoute.findUnique({ where: { chatId: "61" } })).toMatchObject({ workspaceId: a.user.workspaceId });
+    expect(await db.contact.findFirst({ where: { externalRef: "61" } })).toMatchObject({ role: "client_staff", clientId: c.body.client.id });
+  });
+
   it("follows a group when it becomes a supergroup", async () => {
     const { app, post } = setup();
     const a = await useShared(app, "shopa");

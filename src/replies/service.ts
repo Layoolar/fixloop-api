@@ -134,6 +134,9 @@ export function serializeDraft(d: DraftReply) {
     status: d.status,
     approvedByUserId: d.approvedByUserId,
     sendError: d.sendError,
+    // The reply waiting for "who is this?" to be confirmed, and who the investigation thinks it is.
+    ifVerified: d.ifVerifiedBody ? { body: d.ifVerifiedBody } : null,
+    identityCandidates: (d.identityCandidates as Array<{ customer_ref: string; name: string | null; reason: string }> | null) ?? [],
     sentAt: d.sentAt,
     createdAt: d.createdAt,
     updatedAt: d.updatedAt,

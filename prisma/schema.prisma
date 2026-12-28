@@ -14,13 +14,15 @@ datasource db {
 // ---------- Tenancy and auth ----------
 
 model Workspace {
-  id              String   @id @default(cuid())
-  name            String
-  autoInvestigate Boolean  @default(true)
+  id                 String   @id @default(cuid())
+  name               String
+  autoInvestigate    Boolean  @default(true)
   /// How a client's rows are found in the customer's database, e.g. "orders.merchant_id and customers.merchant_id".
-  clientScopeHint String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  clientScopeHint    String?
+  /// How to recognise a chat user in the customer's database, e.g. "customers.telegram_username matches the Telegram username".
+  identityLookupHint String?
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
@@ -126,6 +128,7 @@ model TelegramIntegration {
   conversations     Conversation[]
   chatRoutes        TelegramChatRoute[]
   linkCodes         TelegramLinkCode[]
+  clientInvites     ClientInvite[]
 
   @@index([workspaceId])
 }
@@ -141,6 +144,25 @@ model TelegramChatRoute {
   integration   TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
 
   @@index([integrationId])
+}
+
+/// A link a client's owner shares with their team: opening it in a private chat marks the person as that client's staff.
+model ClientInvite {
+  id              String              @id @default(cuid())
+  workspaceId     String
+  clientId        String
+  integrationId   String
+  codeHash        String              @unique
+  createdByUserId String
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  uses            Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  client          Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  integration     TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([clientId])
 }
 
 /// A one-time code that ties a group to a workspace (and optionally a client) when posted with /start or /link.
@@ -208,6 +230,7 @@ model Client {
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversations Conversation[]
   contacts      Contact[]
+  invites       ClientInvite[]
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -490,21 +513,25 @@ enum DraftStatus {
 }
 
 model DraftReply {
-  id                String      @id @default(cuid())
-  workspaceId       String
-  issueId           String
-  taskId            String?
-  body              String
-  status            DraftStatus @default(draft)
-  approvedByUserId  String?
-  sendError         String?
-  sentAt            DateTime?
-  externalMessageId String?
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  workspace         Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  issue             Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
-  task              Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  id                 String      @id @default(cuid())
+  workspaceId        String
+  issueId            String
+  taskId             String?
+  body               String
+  status             DraftStatus @default(draft)
+  approvedByUserId   String?
+  sendError          String?
+  sentAt             DateTime?
+  externalMessageId  String?
+  /// The reply the investigation would send once a support agent confirms who the reporter is (see identityCandidates).
+  ifVerifiedBody     String?
+  /// Who the investigation thinks the reporter is: [{ customer_ref, name, reason }].
+  identityCandidates Json?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue              Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  task               Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
   @@index([issueId])

@@ -36,6 +36,13 @@ export const investigationModelOutput = z.object({
   suggested_next_step: z.string(),
   suggested_fix_repo: z.string().nullable(),
   identity_verified: z.boolean(),
+  // Who the reporter probably is, and the reply to send once a support agent confirms it. Null when not needed.
+  identity: z
+    .object({
+      candidates: z.array(z.object({ customer_ref: z.string(), name: z.string().nullable(), reason: z.string() })),
+      draft_if_verified: z.string().nullable(),
+    })
+    .nullable(),
 });
 
 /** Fix output produced by the agent (the Action adds diff, tests and PR facts itself). */
@@ -77,6 +84,14 @@ export const investigationResult = z.object({
   suggested_next_step: str(800),
   suggested_fix_repo: str(200).nullable(),
   identity_verified: z.boolean(),
+  // Optional: Actions released before this field leave it out.
+  identity: z
+    .object({
+      candidates: z.array(z.object({ customer_ref: str(200), name: str(200).nullable(), reason: str(500) })).max(3),
+      draft_if_verified: str(LIMITS.draftReplyChars).nullable(),
+    })
+    .nullable()
+    .optional(),
   queries: z.array(queryRecord).max(30),
   files_examined: z.array(str(400)).max(200),
 });

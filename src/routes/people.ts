@@ -7,6 +7,8 @@ import { auth, requireAuth } from "../auth/middleware.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import type { Db } from "../db.js";
+import { sha256 } from "../lib/crypto.js";
+import { CLIENT_INVITE_TTL_MS, newInviteCode } from "../integrations/telegram/shared.js";
 
 // Clients (companies the customer supports), chats (which group belongs to which client) and the
 // people directory. Any member can change them: they are everyday support work, and every change
@@ -123,6 +125,30 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   // ---- Chats ----
+  // A link the client's owner shares with their team. Anyone who opens it within 7 days counts as this client's staff.
+  r.post("/clients/:id/invite-link", async (req, res) => {
+    const a = auth(req);
+    const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!client) throw notFound("Client not found");
+    const bot = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
+    if (!bot) throw conflict("Connect Telegram first", "no_bot");
+    const code = newInviteCode();
+    const expiresAt = new Date(Date.now() + CLIENT_INVITE_TTL_MS);
+    await db.clientInvite.create({ data: { workspaceId: a.workspaceId, clientId: client.id, integrationId: bot.id, codeHash: sha256(code), createdByUserId: a.userId, expiresAt } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.invite_created", targetType: "client", targetId: client.id });
+    res.status(201).json({ url: `https://t.me/${bot.botUsername}?start=${code}`, expiresAt });
+  });
+
+  // Turn off every invite link of this client (people already linked stay linked).
+  r.delete("/clients/:id/invite-links", async (req, res) => {
+    const a = auth(req);
+    const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!client) throw notFound("Client not found");
+    const { count } = await db.clientInvite.updateMany({ where: { clientId: client.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.invites_revoked", targetType: "client", targetId: client.id, metadata: { count } });
+    res.json({ revoked: count });
+  });
+
   r.get("/conversations", async (req, res) => {
     const a = auth(req);
     const type = z.enum(["group", "private"]).optional().parse(req.query.type);

@@ -258,8 +258,10 @@
 
 - [x] People directory: everyone who writes in is remembered; a support agent sets role, client, customer record and "verified"
 - [x] Sharing rules per trust level (unverified, client staff, verified customer, internal); the issue page shows which level applied
-- [ ] "Who is this?" suggestions from the evidence, a Vouch button, and an automatic re-draft without a new run
-- [ ] Other ways to link people: client owner invites teammates with a link, CSV import, lookup rule (e.g. `customers.telegram_id`)
+- [x] "Who is this?" suggestions from the evidence, a confirm button, and an automatic re-draft without a new run. *The investigation writes the reply for its top suggestion up front; it's swapped in only if a support agent confirms that exact customer, otherwise thrown away. Needs the Action with the `identity` field (fixloop-actions `feat/vouch`).*
+- [x] Lookup rule: the workspace says how its database records chat users (e.g. `customers.telegram_username`); the agent uses it to suggest who wrote in
+- [x] Client invite link: the client's owner shares it with their team; whoever opens it within 7 days is that client's staff; links can be turned off
+- [ ] CSV import of people (the lookup rule covers most cases)
 - [ ] Self-verification: one-time code to the email or phone on file, or a signed link from the customer's app
 - [ ] Approval rules: a second approver for sensitive drafts (refund, chargeback, KYC, account data)
 - [ ] Internal reporters skip the customer reply and go straight to diagnosis and fix

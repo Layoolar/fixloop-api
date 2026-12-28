@@ -49,6 +49,8 @@ export function botToken(integration: Pick<TelegramIntegration, "kind" | "botTok
 
 export const newStartCode = () => `c${randomToken(12)}`;
 export const newLinkCode = () => `g${randomToken(15)}`;
+export const newInviteCode = () => `i${randomToken(15)}`;
+export const CLIENT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const startLink = (botUsername: string, code: string) => `https://t.me/${botUsername}?start=${code}`;
 export const groupLink = (botUsername: string, code: string) => `https://t.me/${botUsername}?startgroup=${code}`;
 
@@ -144,6 +146,61 @@ export function linkReply(outcome: LinkOutcome): string {
     : "That link expired or was already used. Ask for a new one in Fixloop.";
 }
 
+type InviteOutcome = { ok: true; workspaceName: string; clientName: string } | { ok: false };
+
+/**
+ * A client's teammate opened the client's invite link in a private chat: remember them as that
+ * client's staff (never downgrading the customer's own team). Shared bot: the chat is routed too.
+ */
+export async function acceptClientInvite(
+  db: Db,
+  opts: { code: string; chatId: string; from: { id: number; first_name?: string; last_name?: string; username?: string } | undefined; onlyIntegrationId?: string },
+): Promise<InviteOutcome> {
+  if (!opts.from) return { ok: false };
+  const invite = await db.clientInvite.findUnique({
+    where: { codeHash: sha256(opts.code) },
+    include: { integration: true, client: true },
+  });
+  if (!invite || invite.revokedAt || invite.expiresAt <= new Date() || invite.integration.status !== "active") return { ok: false };
+  if (opts.onlyIntegrationId && invite.integrationId !== opts.onlyIntegrationId) return { ok: false };
+  const ref = String(opts.from.id);
+  const name = [opts.from.first_name, opts.from.last_name].filter(Boolean).join(" ").slice(0, 200) || null;
+  return db.$transaction(async (tx) => {
+    if (invite.integration.kind === "shared") {
+      await tx.telegramChatRoute.upsert({
+        where: { chatId: opts.chatId },
+        create: { chatId: opts.chatId, integrationId: invite.integrationId, workspaceId: invite.workspaceId },
+        update: { integrationId: invite.integrationId, workspaceId: invite.workspaceId },
+      });
+    }
+    const key = { workspaceId_source_externalRef: { workspaceId: invite.workspaceId, source: "telegram", externalRef: ref } };
+    const existing = await tx.contact.findUnique({ where: key });
+    const staff = existing?.role === "internal" ? {} : { role: "client_staff" as const, clientId: invite.clientId };
+    const contact = await tx.contact.upsert({
+      where: key,
+      create: { workspaceId: invite.workspaceId, externalRef: ref, displayName: name, username: opts.from!.username ?? null, ...staff },
+      update: { ...staff, ...(name ? { displayName: name } : {}), ...(opts.from!.username ? { username: opts.from!.username } : {}) },
+    });
+    await tx.clientInvite.update({ where: { id: invite.id }, data: { uses: { increment: 1 } } });
+    await audit(tx, {
+      workspaceId: invite.workspaceId,
+      actorType: "system",
+      action: "contact.linked",
+      targetType: "contact",
+      targetId: contact.id,
+      metadata: { via: "client_invite", clientId: invite.clientId, inviteCreatedBy: invite.createdByUserId },
+    });
+    const ws = await tx.workspace.findUniqueOrThrow({ where: { id: invite.workspaceId }, select: { name: true } });
+    return { ok: true as const, workspaceName: ws.name, clientName: invite.client.name };
+  });
+}
+
+export function inviteReply(outcome: InviteOutcome): string {
+  return outcome.ok
+    ? `Hi! You're set up as ${outcome.clientName} staff with ${outcome.workspaceName}. Message here any time and the team will get back to you.`
+    : "That invite link expired or was turned off. Ask for a new one.";
+}
+
 /** A group was upgraded to a supergroup and got a new id: move its route and conversation. */
 export async function moveChat(db: Db, fromChatId: string, toChatId: string, integrationId?: string): Promise<void> {
   await db.$transaction(async (tx) => {
@@ -196,6 +253,11 @@ export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" |
       await say(chatId, linkReply(outcome), msg.message_id);
       return outcome.ok ? { status: "linked" } : { status: "ignored", reason: `link_${outcome.reason}` };
     }
+    if (msg.chat.type === "private" && command.code.startsWith("i")) {
+      const outcome = await acceptClientInvite(db, { code: command.code, chatId, from: msg.from });
+      await say(chatId, inviteReply(outcome));
+      return outcome.ok ? { status: "started" } : { status: "ignored", reason: "invalid_invite" };
+    }
     if (msg.chat.type === "private") {
       const integration = await db.telegramIntegration.findFirst({
         where: { startCode: command.code, kind: "shared", status: "active" },
@@ -241,9 +303,17 @@ export async function handleOwnBotLink(
     return true;
   }
   const isGroup = msg.chat.type === "group" || msg.chat.type === "supergroup";
-  const command = isGroup ? parseLinkCommand(msg.text) : null;
+  const command = parseLinkCommand(msg.text);
   if (!command || (command.bot && command.bot !== integration.botUsername.toLowerCase())) return false;
   const chatId = String(msg.chat.id);
+  if (!isGroup) {
+    if (msg.chat.type !== "private" || !command.code.startsWith("i")) return false;
+    const invited = await acceptClientInvite(deps.db, { code: command.code, chatId, from: msg.from, onlyIntegrationId: integration.id });
+    await deps.telegram
+      .sendMessage(botToken(integration), { chatId, text: inviteReply(invited) })
+      .catch((err: Error) => logger.warn({ err: { message: err.message } }, "own bot invite reply failed"));
+    return true;
+  }
   const outcome = await linkGroup(deps.db, { code: command.code, chatId, title: msg.chat.title?.slice(0, 200) ?? null, onlyIntegrationId: integration.id });
   await deps.telegram
     .sendMessage(botToken(integration), { chatId, text: linkReply(outcome), replyToMessageId: msg.message_id })

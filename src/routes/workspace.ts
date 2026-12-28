@@ -15,6 +15,7 @@ const patchBody = z
     name: z.string().trim().min(1).max(100).optional(),
     autoInvestigate: z.boolean().optional(),
     clientScopeHint: z.string().trim().max(500).nullable().optional(),
+    identityLookupHint: z.string().trim().max(500).nullable().optional(),
   })
   .strict();
 
@@ -35,7 +36,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
       orderBy: { createdAt: "asc" },
     });
     res.json({
-      workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint },
+      workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint, identityLookupHint: ws.identityLookupHint },
       members: members.map((m) => ({ ...m.user, role: m.role })),
     });
   });
@@ -51,7 +52,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
       action: "workspace.updated",
       metadata: { fields: Object.keys(body) },
     });
-    res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint } });
+    res.json({ workspace: { id: ws.id, name: ws.name, autoInvestigate: ws.autoInvestigate, clientScopeHint: ws.clientScopeHint, identityLookupHint: ws.identityLookupHint } });
   });
 
   // Deletes the workspace and all its data. The owner types the workspace name to confirm.
