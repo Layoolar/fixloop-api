@@ -1,4 +1,5 @@
 import { Prisma, type TelegramIntegration } from "@prisma/client";
+import { can, ROLE_LABEL } from "../../auth/roles.js";
 import type { Db } from "../../db.js";
 import type { AppDeps } from "../../deps.js";
 import { audit } from "../../lib/audit.js";
@@ -318,7 +319,7 @@ async function teammate(db: Db, workspaceId: string, telegramUserId: number) {
   if (!link) return null;
   const member = await db.membership.findUnique({ where: { userId_workspaceId: { userId: link.userId, workspaceId } } });
   if (!member) return null;
-  return { userId: link.userId, name: link.user.name ?? link.displayName ?? "a teammate" };
+  return { userId: link.userId, role: member.role, name: link.user.name ?? link.displayName ?? "a teammate" };
 }
 
 const NOT_LINKED = "Only teammates who linked their Telegram to Fixloop can do this. In Fixloop: Settings, Link Telegram.";
@@ -338,6 +339,7 @@ export async function handleCallback(deps: Deps, integration: Integration, cq: C
   const workspaceId = conversation.workspaceId;
   const who = await teammate(db, workspaceId, cq.from.id);
   if (!who) return void (await answer(NOT_LINKED, true));
+  if (!can(who.role, "reply")) return void (await answer(`A ${ROLE_LABEL[who.role]} can't send or change replies. Ask an owner or admin.`, true));
   const draft = await db.draftReply.findFirst({ where: { id: draftId, workspaceId } });
   if (!draft) return void (await answer("That draft no longer exists.", true));
 
@@ -406,6 +408,10 @@ export async function handleTeamReply(deps: Deps, integration: Integration, msg:
   const who = await teammate(db, conversation.workspaceId, msg.from.id);
   if (!who) {
     await say(NOT_LINKED);
+    return true;
+  }
+  if (!can(who.role, "reply")) {
+    await say(`A ${ROLE_LABEL[who.role]} can't change replies. Ask an owner or admin.`);
     return true;
   }
   try {

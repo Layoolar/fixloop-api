@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
 import { notFound } from "../lib/errors.js";
 import { CATEGORIES } from "../triage/schema.js";
@@ -34,7 +35,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.post("/articles", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const body = articleBody.parse(req.body);
     const article = await db.knowledgeArticle.create({ data: { workspaceId: a.workspaceId, title: body.title, body: body.body, tags: body.tags ?? [] } });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "knowledge.created", targetType: "knowledge", targetId: article.id });
@@ -42,7 +43,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/articles/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const body = articleBody.partial().strict().parse(req.body);
     const found = await db.knowledgeArticle.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!found) throw notFound("Article not found");
@@ -52,7 +53,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/articles/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const gone = await db.knowledgeArticle.deleteMany({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!gone.count) throw notFound("Article not found");
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "knowledge.deleted", targetType: "knowledge", targetId: String(req.params.id) });
@@ -66,7 +67,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.post("/playbooks", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const body = playbookBody.parse(req.body);
     const playbook = await db.playbook.create({
       data: { workspaceId: a.workspaceId, name: body.name, steps: body.steps, categories: body.categories ?? [], keywords: body.keywords ?? [], enabled: body.enabled ?? true },
@@ -76,7 +77,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/playbooks/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const body = playbookBody.partial().strict().parse(req.body);
     const found = await db.playbook.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!found) throw notFound("Playbook not found");
@@ -86,7 +87,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/playbooks/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "knowledge");
     const gone = await db.playbook.deleteMany({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!gone.count) throw notFound("Playbook not found");
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "playbook.deleted", targetType: "playbook", targetId: String(req.params.id) });

@@ -1,4 +1,5 @@
 import { Prisma, type Issue } from "@prisma/client";
+import { maskPii } from "../../lib/pii.js";
 import { z } from "zod";
 import type { Db } from "../../db.js";
 import { audit } from "../../lib/audit.js";
@@ -97,7 +98,10 @@ async function storeUpdate(db: Db, integration: IntegrationRef, update: Telegram
   if (!rawText && attachments.length === 0) return { status: "ignored", reason: "empty" };
   // Bare commands ("/start", or ones meant for other bots in a group) are noise, not issues.
   if (rawText && isBotCommand(rawText)) return { status: "ignored", reason: "bot_command" };
-  const text = rawText.slice(0, MAX_MESSAGE_CHARS) || `[${attachments.map((a) => a.type).join(", ")}]`;
+  const ws = await db.workspace.findUnique({ where: { id: integration.workspaceId }, select: { piiRedactCards: true, piiRedactContacts: true } });
+  const text =
+    maskPii(rawText.slice(0, MAX_MESSAGE_CHARS), { cards: ws?.piiRedactCards ?? true, contacts: ws?.piiRedactContacts ?? false }) ||
+    `[${attachments.map((a) => a.type).join(", ")}]`;
 
   const chatId = String(msg.chat.id);
   const sentAt = new Date(msg.date * 1000);

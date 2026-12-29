@@ -5,6 +5,7 @@ import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { renderWorkflow } from "../setup/workflow-template.js";
 import { databasesSchema, matchRepos, parseCodeWorkspace, serializeSystem, serviceMapSchema, type DatabaseEntry } from "../systems/service.js";
 
@@ -78,7 +79,7 @@ export function systemRoutes(deps: AppDeps): Router {
   });
 
   r.post("/", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "systems");
     const body = createBody.parse(req.body);
     let system;
     try {
@@ -98,7 +99,7 @@ export function systemRoutes(deps: AppDeps): Router {
 
   // From a VS Code .code-workspace file (folder names) or a GitHub topic on the repos.
   r.post("/import", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "systems");
     const body = importBody.parse(req.body);
     const repos = await db.repository.findMany({ where: { workspaceId: a.workspaceId }, include: { installation: true } });
     let matched: typeof repos = [];
@@ -145,7 +146,7 @@ export function systemRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "systems");
     const body = patchBody.parse(req.body);
     const s = await load(a.workspaceId, String(req.params.id));
     if (body.databases && new Set(body.databases.map((d) => d.name)).size !== body.databases.length) throw badRequest("Database names must be different");
@@ -175,7 +176,7 @@ export function systemRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "systems");
     const s = await load(a.workspaceId, String(req.params.id));
     await db.$transaction([
       db.repository.updateMany({ where: { systemId: s.id }, data: { systemId: null } }),

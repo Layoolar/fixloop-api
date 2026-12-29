@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { randomToken } from "../lib/crypto.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, notFound } from "../lib/errors.js";
@@ -187,7 +188,7 @@ export function issueRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "triage");
     const body = patchBody.parse(req.body);
     const issue = await db.issue.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!issue) throw notFound("Issue not found");
@@ -215,7 +216,7 @@ export function issueRoutes(deps: AppDeps): Router {
 
   // Join another open issue as a duplicate (issueId), or split it off again (null).
   r.post("/:id/join", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "triage");
     const body = joinBody.parse(req.body);
     const issue = await db.issue.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!issue) throw notFound("Issue not found");
@@ -236,7 +237,7 @@ export function issueRoutes(deps: AppDeps): Router {
   });
 
   r.post("/:id/investigate", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "investigate");
     const body = investigateBody.parse(req.body ?? {});
     const { task, created } = await startInvestigation(db, github, {
       workspaceId: a.workspaceId,
@@ -249,7 +250,7 @@ export function issueRoutes(deps: AppDeps): Router {
   });
 
   r.post("/:id/fix", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "fix");
     const body = fixBody.parse(req.body ?? {});
     const { task, created } = await startFix(db, github, {
       workspaceId: a.workspaceId,
@@ -264,7 +265,7 @@ export function issueRoutes(deps: AppDeps): Router {
 
   // "Who is this?": a support agent confirms which customer the reporter is.
   r.post("/:id/vouch", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const { customerRef } = z.object({ customerRef: z.string().trim().min(1).max(200) }).strict().parse(req.body);
     const out = await vouchReporter(db, { workspaceId: a.workspaceId, issueId: String(req.params.id), userId: a.userId, customerRef });
     if (out.draft) await syncDraftCards(deps, out.draft.id).catch(() => undefined);
@@ -273,7 +274,7 @@ export function issueRoutes(deps: AppDeps): Router {
 
   // A human-written reply, e.g. when the investigation failed or wasn't needed.
   r.post("/:id/drafts", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "reply");
     const body = draftBody.parse(req.body);
     const draft = await createManualDraft(db, a.workspaceId, String(req.params.id), body.body, a.userId);
     res.status(201).json({ draft: serializeDraft(draft) });

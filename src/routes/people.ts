@@ -4,6 +4,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import type { Db } from "../db.js";
@@ -92,7 +93,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.post("/clients", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = clientBody.parse(req.body);
     try {
       const c = await db.client.create({ data: { workspaceId: a.workspaceId, name: body.name, externalRef: body.externalRef || null } });
@@ -105,7 +106,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/clients/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = clientBody.partial().strict().parse(req.body);
     const c = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Client not found");
@@ -122,7 +123,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/clients/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const c = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Client not found");
     // Linked chats and people are unlinked (SetNull), not deleted.
@@ -134,7 +135,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   // ---- Chats ----
   // A link the client's owner shares with their team. Anyone who opens it within 7 days counts as this client's staff.
   r.post("/clients/:id/invite-link", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!client) throw notFound("Client not found");
     const bot = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
@@ -148,7 +149,7 @@ export function peopleRoutes(deps: AppDeps): Router {
 
   // Turn off every invite link of this client (people already linked stay linked).
   r.delete("/clients/:id/invite-links", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!client) throw notFound("Client not found");
     const { count } = await db.clientInvite.updateMany({ where: { clientId: client.id, revokedAt: null }, data: { revokedAt: new Date() } });
@@ -180,7 +181,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/conversations/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = conversationPatch.parse(req.body);
     const c = await db.conversation.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Chat not found");
@@ -200,7 +201,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/contacts/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = contactPatch.parse(req.body);
     const c = await db.contact.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Person not found");

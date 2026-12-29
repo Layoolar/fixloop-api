@@ -326,12 +326,12 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 19 (step 7): Billing, roles and audit before the first paid contract (§7)
 
-- [ ] Model billing: the customer's own Anthropic API key is the default (decided); the subscription-token option stays, marked "needs Anthropic approval"; no billing code yet
-- [ ] Roles: owner, admin, support agent, developer, viewer
-- [ ] Audit log export (CSV/JSON)
-- [ ] Retention settings: auto-delete messages after N days
-- [ ] PII redaction before anything is stored in Fixloop (emails, phones, card-like numbers)
-- [ ] Data-flow page: what stays in GitHub, what Fixloop stores, what Anthropic sees
+- [x] Model billing: the customer's own Anthropic API key is the default (decided); the subscription-token option stays, marked "needs Anthropic approval"; no billing code yet. *If both secrets are set, the Action uses the API key. CLI, Integrations page, docs and workflow template say so.*
+- [x] Roles: owner, admin, support agent, developer, viewer. *Invites carry a role; owners and admins change roles; only an owner adds or removes owners; the last owner stays. Every change in the API checks the role, and so do the Telegram team buttons. Buttons the role can't use are greyed out.*
+- [x] Audit log export (CSV/JSON), with a date range, for owners and admins (Settings, Data and privacy)
+- [x] Retention settings: auto-delete messages after N days (also sent or discarded drafts, team cards, job logs and stored job instructions/results; issues, knowledge and the audit log stay). Runs hourly.
+- [x] PII redaction before anything is stored in Fixloop (emails, phones, card-like numbers). *Cards (Luhn check) on by default; emails and phones optional, since some lookups need emails.*
+- [x] Data-flow page: what stays in GitHub, what Fixloop stores, what Anthropic sees (docs: Where your data goes)
 - [ ] SSO / SAML and SCIM for larger buyers (later)
 - [ ] Legal (DPA, terms, subprocessors), then SOC 2 Type 1 → Type 2 (founder)
 - [ ] Hosting: data region choice (EU / US), status page, uptime (founder)

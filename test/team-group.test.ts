@@ -144,6 +144,17 @@ describe("instant acknowledgement", () => {
 });
 
 describe("team group", () => {
+  it("a linked teammate whose role can't reply is refused", async () => {
+    const s = await setup();
+    await s.post(message({ chatId: CUSTOMER_DM, text: "Where is my order 1234?", messageId: 78 }));
+    const { draft, card } = await draftFor(s);
+    await linkTeammate(s);
+    await db.membership.updateMany({ where: { userId: s.user.userId }, data: { role: "developer" } });
+    await s.post(press({ chatId: TEAM, messageId: card.messageId!, data: `fx:a:${draft.id}`, from: TEAMMATE }));
+    expect(s.telegram.answers.at(-1)).toMatchObject({ showAlert: true, text: "A developer can't send or change replies. Ask an owner or admin." });
+    expect((await db.draftReply.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe("draft");
+  });
+
   it("gets a new-issue alert and a draft card; only a linked teammate can approve, and the card shows who sent it", async () => {
     const s = await setup();
     await s.post(message({ chatId: CUSTOMER_DM, text: "Where is my order 1234?", messageId: 77 }));

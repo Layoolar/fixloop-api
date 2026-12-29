@@ -1,10 +1,13 @@
 import { Router } from "express";
 import { z } from "zod";
+import type { Role } from "@prisma/client";
 import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
 import { randomToken, sha256 } from "../lib/crypto.js";
-import { badRequest, notFound } from "../lib/errors.js";
+import { badRequest, forbidden, notFound } from "../lib/errors.js";
 import { auth, requireAuth, requireOwner } from "../auth/middleware.js";
+import { ROLES, requireCan } from "../auth/roles.js";
+import { auditExport } from "../workspace/audit-export.js";
 import { SESSION_COOKIE } from "../auth/session.js";
 import { setupStatus } from "../setup/status.js";
 import { deleteWorkspace } from "../workspace/delete.js";
@@ -26,6 +29,9 @@ const patchBody = z
     weeklySummary: z.boolean().optional(),
     slaMinutes: z.number().int().min(5).max(10_080).nullable().optional(),
     styleNotes: z.string().trim().max(1500).nullable().optional(),
+    retentionDays: z.number().int().min(7).max(3650).nullable().optional(),
+    piiRedactCards: z.boolean().optional(),
+    piiRedactContacts: z.boolean().optional(),
   })
   .strict();
 
@@ -43,6 +49,9 @@ type WsRow = {
   weeklySummary: boolean;
   slaMinutes: number | null;
   styleNotes: string | null;
+  retentionDays: number | null;
+  piiRedactCards: boolean;
+  piiRedactContacts: boolean;
 };
 const wsView = (ws: WsRow) => ({
   id: ws.id,
@@ -60,7 +69,12 @@ const wsView = (ws: WsRow) => ({
   weeklySummary: ws.weeklySummary,
   slaMinutes: ws.slaMinutes,
   styleNotes: ws.styleNotes,
+  retentionDays: ws.retentionDays,
+  piiRedactCards: ws.piiRedactCards,
+  piiRedactContacts: ws.piiRedactContacts,
 });
+
+const roleBody = z.enum(ROLES as [Role, ...Role[]]);
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_PREFIX = "flinv_";
@@ -86,7 +100,7 @@ export function workspaceRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/", async (req, res) => {
-    const a = requireOwner(req);
+    const a = requireCan(req, "settings");
     const body = patchBody.parse(req.body);
     const ws = await db.workspace.update({ where: { id: a.workspaceId }, data: body });
     await audit(db, {
@@ -150,27 +164,29 @@ export function workspaceRoutes(deps: AppDeps): Router {
 
   // Members (Plan §14.8, simple): owners invite with a one-time link and can remove members.
   r.post("/invites", async (req, res) => {
-    const a = requireOwner(req);
+    const a = requireCan(req, "members");
+    const { role } = z.object({ role: roleBody.default("agent") }).strict().parse(req.body ?? {});
+    if (role === "owner" && a.role !== "owner") throw forbidden("Only an owner can invite another owner.");
     const token = INVITE_PREFIX + randomToken(24);
     const invite = await db.workspaceInvite.create({
-      data: { workspaceId: a.workspaceId, tokenHash: sha256(token), createdById: a.userId, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+      data: { workspaceId: a.workspaceId, tokenHash: sha256(token), createdById: a.userId, role, expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
     });
-    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "invite.created", targetType: "invite", targetId: invite.id });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "invite.created", targetType: "invite", targetId: invite.id, metadata: { role } });
     // The token is shown once; only its hash is stored.
-    res.status(201).json({ invite: { id: invite.id, expiresAt: invite.expiresAt }, url: `${config.PUBLIC_APP_URL}/signup?invite=${token}` });
+    res.status(201).json({ invite: { id: invite.id, role: invite.role, expiresAt: invite.expiresAt }, url: `${config.PUBLIC_APP_URL}/signup?invite=${token}` });
   });
 
   r.get("/invites", async (req, res) => {
-    const a = requireOwner(req);
+    const a = requireCan(req, "members");
     const invites = await db.workspaceInvite.findMany({
       where: { workspaceId: a.workspaceId, usedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
     });
-    res.json({ invites: invites.map((i) => ({ id: i.id, expiresAt: i.expiresAt, createdAt: i.createdAt })) });
+    res.json({ invites: invites.map((i) => ({ id: i.id, role: i.role, expiresAt: i.expiresAt, createdAt: i.createdAt })) });
   });
 
   r.delete("/invites/:id", async (req, res) => {
-    const a = requireOwner(req);
+    const a = requireCan(req, "members");
     const { count } = await db.workspaceInvite.deleteMany({ where: { id: String(req.params.id), workspaceId: a.workspaceId, usedAt: null } });
     if (!count) throw notFound("Invite not found");
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "invite.revoked", targetType: "invite", targetId: String(req.params.id) });
@@ -178,12 +194,12 @@ export function workspaceRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/members/:userId", async (req, res) => {
-    const a = requireOwner(req);
+    const a = requireCan(req, "members");
     const userId = String(req.params.userId);
     if (userId === a.userId) throw badRequest("You can't remove yourself");
     const m = await db.membership.findFirst({ where: { userId, workspaceId: a.workspaceId } });
     if (!m) throw notFound("Member not found");
-    if (m.role === "owner") throw badRequest("Owners can't be removed here");
+    if (m.role === "owner") throw badRequest("Owners can't be removed here. Change their role first.");
     await db.$transaction([
       db.membership.delete({ where: { id: m.id } }),
       // Their sessions end now (a user belongs to one workspace in the MVP).
@@ -191,6 +207,44 @@ export function workspaceRoutes(deps: AppDeps): Router {
     ]);
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "member.removed", targetType: "user", targetId: userId });
     res.json({ ok: true });
+  });
+
+  // Change a member's role. Only an owner can make someone an owner or change an owner's role;
+  // the last owner can't be demoted, so the workspace always has one.
+  r.patch("/members/:userId", async (req, res) => {
+    const a = requireCan(req, "members");
+    const { role } = z.object({ role: roleBody }).strict().parse(req.body ?? {});
+    const userId = String(req.params.userId);
+    const m = await db.membership.findFirst({ where: { userId, workspaceId: a.workspaceId } });
+    if (!m) throw notFound("Member not found");
+    if ((role === "owner" || m.role === "owner") && a.role !== "owner") throw forbidden("Only an owner can add or remove owners.");
+    if (m.role === "owner" && role !== "owner") {
+      const owners = await db.membership.count({ where: { workspaceId: a.workspaceId, role: "owner" } });
+      if (owners <= 1) throw badRequest("This is the only owner. Make someone else an owner first.", "last_owner");
+    }
+    if (m.role !== role) {
+      await db.membership.update({ where: { id: m.id }, data: { role } });
+      await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "member.role_changed", targetType: "user", targetId: userId, metadata: { from: m.role, to: role } });
+    }
+    res.json({ ok: true, role });
+  });
+
+  // Audit log export (Brainstorm §7): every change, who made it and when, as CSV or JSON.
+  r.get("/audit", async (req, res) => {
+    const a = requireCan(req, "audit");
+    const q = z
+      .object({
+        format: z.enum(["csv", "json"]).default("csv"),
+        from: z.coerce.date().optional(),
+        to: z.coerce.date().optional(),
+      })
+      .parse(req.query);
+    const out = await auditExport(db, a.workspaceId, q);
+    const stamp = new Date().toISOString().slice(0, 10);
+    res.setHeader("Content-Disposition", `attachment; filename="fixloop-audit-${stamp}.${q.format}"`);
+    if (q.format === "json") res.json({ events: out.rows });
+    else res.type("text/csv").send(out.csv);
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "audit.exported", metadata: { format: q.format, rows: out.rows.length } });
   });
 
   return r;

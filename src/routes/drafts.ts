@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
-import { auth, requireAuth } from "../auth/middleware.js";
+import { requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { approveAndSend, discardDraft, editDraft, MAX_REPLY_CHARS, serializeDraft } from "../replies/service.js";
 import { syncDraftCards } from "../integrations/telegram/team.js";
 import { logger } from "../lib/logger.js";
@@ -22,7 +23,7 @@ export function draftRoutes(deps: AppDeps): Router {
     })().catch((err: Error) => logger.warn({ err: { message: err.message } }, "team card sync failed"));
 
   r.patch("/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "reply");
     const body = patchBody.parse(req.body);
     const draft = await editDraft(db, a.workspaceId, String(req.params.id), body.body, a.userId);
     await sync(draft.id);
@@ -30,14 +31,14 @@ export function draftRoutes(deps: AppDeps): Router {
   });
 
   r.post("/:id/approve", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "reply");
     const draft = await approveAndSend(db, telegram, a.workspaceId, String(req.params.id), a.userId);
     if (draft.status === "sent") await sync(draft.id, (n) => `Sent by ${n} in Fixloop.`, a.userId);
     res.status(draft.status === "sent" ? 200 : 502).json({ draft: serializeDraft(draft) });
   });
 
   r.post("/:id/discard", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "reply");
     const draft = await discardDraft(db, a.workspaceId, String(req.params.id), a.userId);
     await sync(draft.id, (n) => `Discarded by ${n} in Fixloop.`, a.userId);
     res.json({ draft: serializeDraft(draft) });

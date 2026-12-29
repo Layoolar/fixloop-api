@@ -5,6 +5,7 @@ import { audit } from "../lib/audit.js";
 import { sha256 } from "../lib/crypto.js";
 import { badRequest, conflict, notFound, unauthorized } from "../lib/errors.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { CAPABILITIES } from "../auth/roles.js";
 import {
   createSession,
   deleteSession,
@@ -59,8 +60,8 @@ export function authRoutes(deps: AppDeps): Router {
         // Claim the invite atomically: two signups with the same link can't both join.
         const claimed = await tx.workspaceInvite.updateMany({ where: { id: invite.id, usedAt: null }, data: { usedAt: new Date(), usedById: user.id } });
         if (!claimed.count) throw badRequest("This invite link was just used. Ask for a new one.", "invite_invalid");
-        await tx.membership.create({ data: { userId: user.id, workspaceId: invite.workspaceId, role: "member" } });
-        await audit(tx, { workspaceId: invite.workspaceId, actorType: "user", actorId: user.id, action: "member.joined", targetType: "invite", targetId: invite.id });
+        await tx.membership.create({ data: { userId: user.id, workspaceId: invite.workspaceId, role: invite.role } });
+        await audit(tx, { workspaceId: invite.workspaceId, actorType: "user", actorId: user.id, action: "member.joined", targetType: "invite", targetId: invite.id, metadata: { role: invite.role } });
         return { user, workspace: { id: invite.workspaceId, name: invite.workspace.name } };
       }
       const workspace = await tx.workspace.create({ data: { name: body.workspaceName! } });
@@ -77,7 +78,7 @@ export function authRoutes(deps: AppDeps): Router {
   r.get("/invites/:token", async (req, res) => {
     const invite = await findInvite(db, String(req.params.token));
     if (!invite) throw notFound("This invite link is invalid, used or expired");
-    res.json({ workspaceName: invite.workspace.name, expiresAt: invite.expiresAt });
+    res.json({ workspaceName: invite.workspace.name, role: invite.role, expiresAt: invite.expiresAt });
   });
 
   r.post("/login", async (req, res) => {
@@ -114,6 +115,7 @@ export function meRoutes(deps: AppDeps): Router {
     res.json({
       user,
       role: a.role,
+      can: CAPABILITIES[a.role],
       workspace: { id: workspace.id, name: workspace.name, autoInvestigate: workspace.autoInvestigate },
     });
   });

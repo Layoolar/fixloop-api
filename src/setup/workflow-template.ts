@@ -22,9 +22,9 @@ export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databa
   const databases = dbLines ? `\n          databases: |\n${dbLines}` : "";
   return `# Fixloop workflow. Save as .github/workflows/fixloop.yml on your default branch.
 # Secrets (Settings -> Secrets and variables -> Actions):
-#   Claude, one of (if both are set, the subscription token is used):
-#     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run \`claude setup-token\`
-#     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
+#   Claude, one of (if both are set, the API key is used):
+#     CLAUDE_CODE_OAUTH_TOKEN  a Claude subscription (needs Anthropic's approval for a paid product): run \`claude setup-token\`
+#     ANTHROPIC_API_KEY        your Anthropic API key, the default (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
 #   FIXLOOP_DB_<NAME>      more read-only databases of a system (see "databases" below)
 #   Reading a system's other repos (hub mode), one of:

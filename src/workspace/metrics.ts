@@ -1,4 +1,5 @@
 import type { AppDeps } from "../deps.js";
+import { applyRetention } from "./retention.js";
 import type { Db } from "../db.js";
 import { logger } from "../lib/logger.js";
 import { postNotice } from "../integrations/telegram/team.js";
@@ -127,6 +128,7 @@ export async function runPeriodicChecks(deps: Pick<AppDeps, "db" | "telegram" | 
     if (late) logger.info({ late }, "late reply alerts sent");
     const weekly = await sendWeeklySummaries(deps);
     if (weekly) logger.info({ weekly }, "weekly summaries sent");
+    await applyRetention(deps.db);
   } catch (err) {
     logger.error({ err: { message: (err as Error).message } }, "periodic checks failed");
   }

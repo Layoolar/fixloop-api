@@ -6,6 +6,7 @@ import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto.js";
 import { badRequest, conflict, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { looksLikeBotToken, TelegramError } from "../integrations/telegram/client.js";
 import { groupLink, LINK_CODE_TTL_MS, newLinkCode, newStartCode, OWN_ALLOWED_UPDATES, OWN_WEBHOOK_VERSION, sharedBotInfo, startLink } from "../integrations/telegram/shared.js";
 import { newUserCode, USER_CODE_TTL_MS } from "../integrations/telegram/team.js";
@@ -53,7 +54,7 @@ export function integrationRoutes(deps: AppDeps): Router {
   });
 
   r.post("/telegram", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const { botToken } = connectBody.parse(req.body);
     if (!looksLikeBotToken(botToken)) throw badRequest("That does not look like a Telegram bot token", "invalid_bot_token");
 
@@ -108,7 +109,7 @@ export function integrationRoutes(deps: AppDeps): Router {
 
   // Use Fixloop's shared bot: nothing to create in BotFather.
   r.post("/telegram/shared", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const bot = await sharedBotInfo(telegram, config).catch(() => null);
     if (!bot) throw badRequest("The Fixloop bot isn't available on this server. Connect your own bot instead.", "shared_bot_unavailable");
     const existing = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
@@ -139,7 +140,7 @@ export function integrationRoutes(deps: AppDeps): Router {
 
   // A one-time link (or "/link <code>" message) that ties a group to this workspace, and optionally a client.
   r.post("/telegram/:id/group-links", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const body = groupLinkBody.parse(req.body ?? {});
     const integration = await db.telegramIntegration.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId, status: "active" } });
     if (!integration) throw notFound();
@@ -183,7 +184,7 @@ export function integrationRoutes(deps: AppDeps): Router {
   });
 
   r.post("/telegram/:id/start-link", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const integration = await db.telegramIntegration.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId, status: "active", kind: "shared" } });
     if (!integration) throw notFound();
     const updated = await db.telegramIntegration.update({ where: { id: integration.id }, data: { startCode: newStartCode() } });
@@ -192,7 +193,7 @@ export function integrationRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/telegram/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const integration = await db.telegramIntegration.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId, status: { not: "removed" } },
     });

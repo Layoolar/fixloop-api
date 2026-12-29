@@ -38,6 +38,12 @@ model Workspace {
   slaMinutes          Int?         @default(30)
   /// The team's own style notes for drafts ("sign off as The Acme team").
   styleNotes          String?
+  /// Delete chat messages, drafts and alert texts older than this many days; null = keep.
+  retentionDays       Int?
+  /// Mask card-like numbers in incoming messages before they are stored.
+  piiRedactCards      Boolean      @default(true)
+  /// Mask email addresses and phone numbers in incoming messages (the agent then can't use them to find the customer).
+  piiRedactContacts   Boolean      @default(false)
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
@@ -112,16 +118,22 @@ model User {
   telegramIds TelegramUserLink[]
 }
 
+/// owner: everything. admin: everything but deleting the workspace and managing owners.
+/// agent (support agent): replies, investigations, people and clients, knowledge.
+/// developer: investigations, fixes, repos and systems, knowledge. viewer: read only.
 enum Role {
   owner
-  member
+  agent
+  admin
+  developer
+  viewer
 }
 
 model Membership {
   id          String    @id @default(cuid())
   userId      String
   workspaceId String
-  role        Role      @default(member)
+  role        Role      @default(agent)
   createdAt   DateTime  @default(now())
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -139,6 +151,8 @@ model WorkspaceInvite {
   expiresAt   DateTime
   usedAt      DateTime?
   usedById    String?
+  /// The role whoever uses the invite gets.
+  role        Role      @default(agent)
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
