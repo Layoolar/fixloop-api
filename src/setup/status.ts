@@ -18,11 +18,17 @@ export interface SetupStep {
  * separately, so progress is "saved" by construction and can't drift from reality.
  */
 export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps: SetupStep[]; complete: boolean }> {
-  const [telegram, installs, repos] = await Promise.all([
+  const [telegram, installs, repos, otherChannels] = await Promise.all([
     db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.gitHubInstallation.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.repository.findMany({ where: { workspaceId }, orderBy: { fullName: "asc" } }),
+    // Slack or a helpdesk also counts as "where issues come in".
+    Promise.all([
+      db.slackIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { teamName: true } }),
+      db.helpdeskConnection.findFirst({ where: { workspaceId, status: "active" }, select: { kind: true } }),
+    ]),
   ]);
+  const [slackActive, helpdeskActive] = otherChannels;
   const enabled = repos.filter((r) => r.enabled);
   const home = enabled.find((r) => r.isInvestigationHome);
   const steps: SetupStep[] = [];
@@ -32,7 +38,9 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
   steps.push(
     tgActive
       ? { key: "telegram", state: "done", detail: tgActive.kind === "shared" ? `Using the Fixloop bot @${tgActive.botUsername}` : `@${tgActive.botUsername} connected` }
-      : tgError
+      : slackActive || helpdeskActive
+        ? { key: "telegram", state: "done", detail: slackActive ? `Slack connected${slackActive.teamName ? ` (${slackActive.teamName})` : ""}` : `${helpdeskActive!.kind} connected` }
+        : tgError
         ? { key: "telegram", state: "action_needed", detail: `@${tgError.botUsername} stopped working`, fix: "The bot token was revoked or changed. Disconnect it and connect again with the current token from @BotFather." }
         : { key: "telegram", state: "todo", detail: "No bot connected", fix: "Use the Fixloop bot, or create your own with @BotFather (/newbot) and paste its token." },
   );

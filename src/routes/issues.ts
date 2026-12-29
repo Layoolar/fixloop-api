@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { createTrackerTicket } from "../integrations/trackers/service.js";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
@@ -116,7 +117,7 @@ export function issueRoutes(deps: AppDeps): Router {
     const issue = await db.issue.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
       include: {
-        conversation: { include: { integration: { select: { botUsername: true, status: true } }, client: true } },
+        conversation: { include: { integration: { select: { botUsername: true, status: true } }, slack: { select: { teamName: true, status: true } }, helpdesk: { select: { kind: true, status: true } }, client: true } },
         duplicateOf: { select: { id: true, summary: true, status: true } },
         duplicates: { select: { id: true, summary: true, status: true, createdAt: true, conversation: { select: { title: true, endUserName: true, client: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } },
       },
@@ -130,7 +131,7 @@ export function issueRoutes(deps: AppDeps): Router {
     const reporter = await reporterContext(db, issue);
     const people = reporter.people.length
       ? await db.contact.findMany({
-          where: { workspaceId: a.workspaceId, source: "telegram", externalRef: { in: reporter.people.map((p) => p.ref) } },
+          where: { workspaceId: a.workspaceId, source: issue.conversation.source, externalRef: { in: reporter.people.map((p) => p.ref) } },
           include: { client: true },
         })
       : [];
@@ -164,6 +165,7 @@ export function issueRoutes(deps: AppDeps): Router {
         firstReplyAt: issue.firstReplyAt,
         resolvedAt: issue.resolvedAt,
         fixedAt: issue.fixedAt,
+        ticket: issue.trackerUrl ? { kind: issue.trackerKind, ref: issue.trackerRef, url: issue.trackerUrl } : null,
         createdAt: issue.createdAt,
         updatedAt: issue.updatedAt,
       },
@@ -175,8 +177,10 @@ export function issueRoutes(deps: AppDeps): Router {
         audience: issue.conversation.audience,
         client: issue.conversation.client ? { id: issue.conversation.client.id, name: issue.conversation.client.name } : null,
         endUserName: issue.conversation.endUserName,
-        bot: issue.conversation.integration.botUsername,
-        botActive: issue.conversation.integration.status === "active",
+        bot: issue.conversation.integration?.botUsername ?? issue.conversation.slack?.teamName ?? null,
+        botActive: (issue.conversation.integration ?? issue.conversation.slack ?? issue.conversation.helpdesk)?.status === "active",
+        /** Helpdesk tickets: "Approve" posts a private note; the team replies from the helpdesk. */
+        noteOnly: !!issue.conversation.helpdesk,
         messages: messages.map((m) => ({ id: m.id, direction: m.direction, text: m.text, attachments: m.attachments, sentAt: m.sentAt, senderName: m.senderName, senderRef: m.senderRef })),
       },
       trust: { level: reporter.trust, client: reporter.client, customerRef: reporter.customer_ref, sharing: reporter.sharing },
@@ -215,6 +219,14 @@ export function issueRoutes(deps: AppDeps): Router {
   });
 
   // Join another open issue as a duplicate (issueId), or split it off again (null).
+  // Send the issue to the team's tracker (Linear, Jira, GitHub Issues) with the findings.
+  r.post("/:id/ticket", async (req, res) => {
+    const a = requireCan(req, "triage");
+    const { kind } = z.object({ kind: z.enum(["linear", "jira", "github"]) }).strict().parse(req.body);
+    const ticket = await createTrackerTicket(deps, a.workspaceId, String(req.params.id), kind, a.userId);
+    res.status(201).json({ ticket: { kind, ...ticket } });
+  });
+
   r.post("/:id/join", async (req, res) => {
     const a = requireCan(req, "triage");
     const body = joinBody.parse(req.body);

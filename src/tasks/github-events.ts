@@ -1,4 +1,5 @@
 import type { GitHubInstallation } from "@prisma/client";
+import { commentOnTicket } from "../integrations/trackers/service.js";
 import type { Db } from "../db.js";
 import { PRODUCT } from "../product.js";
 import type { AppDeps } from "../deps.js";
@@ -77,7 +78,7 @@ export async function handleWorkflowRun(db: Db, payload: WorkflowRunPayload, ins
  * Entry point for workflow_run, pull_request, deployment_status and release webhooks on a linked
  * installation. A fix whose PRs are all live gets "it's fixed" drafts, posted to the team group.
  */
-export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" | "telegram" | "config">, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
+export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" | "telegram" | "slack" | "helpdesk" | "trackers" | "config">, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
   const { db } = deps;
   let live: string[] = [];
   if (event === "workflow_run") await handleWorkflowRun(db, payload as WorkflowRunPayload, inst);
@@ -87,5 +88,7 @@ export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" 
   for (const taskId of live) {
     const drafts = await onFixLive(db, taskId);
     if (drafts.length) await alertFixLive(deps, taskId, drafts);
+    const task = await db.task.findUnique({ where: { id: taskId }, select: { issueId: true, prUrl: true } });
+    if (task?.issueId) await commentOnTicket(deps, task.issueId, `The fix is live${task.prUrl ? ` (${task.prUrl})` : ""}. Fixloop is asking the reporters to confirm.`);
   }
 }

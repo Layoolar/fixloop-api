@@ -40,6 +40,9 @@ export interface GitHubApi {
   listUserInstallationIds(userToken: string): Promise<number[]>;
   /** How `head` relates to `base` (commits or tags): "ahead" or "identical" means head includes base. */
   compareCommits(installationId: number, fullName: string, base: string, head: string): Promise<"ahead" | "behind" | "identical" | "diverged">;
+  /** Issue tracker (needs the Issues read and write permission on the App). */
+  createIssue(installationId: number, fullName: string, issue: { title: string; body: string }): Promise<{ number: number; url: string }>;
+  commentOnIssue(installationId: number, fullName: string, number: number, body: string): Promise<void>;
 }
 
 export class GitHubError extends Error {
@@ -192,6 +195,17 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
         token,
       );
       return data.status;
+    },
+
+    async createIssue(installationId, fullName, issue) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ number: number; html_url: string }>("POST", `/repos/${fullName}/issues`, token, issue);
+      return { number: data.number, url: data.html_url };
+    },
+
+    async commentOnIssue(installationId, fullName, number, body) {
+      const token = await installationToken(installationId);
+      await request("POST", `/repos/${fullName}/issues/${number}/comments`, token, { body });
     },
 
     async exchangeOAuthCode(code) {

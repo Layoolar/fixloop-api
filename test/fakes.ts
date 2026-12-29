@@ -1,3 +1,6 @@
+import { SlackError, type SlackApi, type SlackChannel } from "../src/integrations/slack/client.js";
+import { HelpdeskError, type HelpdeskApi, type HelpdeskConn, type Ticket } from "../src/integrations/helpdesk/client.js";
+import { TrackerError, type TrackerApi } from "../src/integrations/trackers/client.js";
 import type { DispatchResult, GitHubApi, GitHubInstallationInfo, GitHubRepo } from "../src/integrations/github/client.js";
 import { GitHubError } from "../src/integrations/github/client.js";
 import type { InlineButton, SendOptions, TelegramApi } from "../src/integrations/telegram/client.js";
@@ -51,6 +54,15 @@ export class FakeGitHub implements GitHubApi {
   compares = new Map<string, "ahead" | "behind" | "identical" | "diverged">();
   /** Repos where compare fails, as it does without the Contents permission. */
   noCompare = new Set<string>();
+  issues: Array<{ fullName: string; number: number; title: string; body: string; comments: string[] }> = [];
+  async createIssue(_id: number, fullName: string, issue: { title: string; body: string }) {
+    const number = this.issues.length + 1;
+    this.issues.push({ fullName, number, ...issue, comments: [] });
+    return { number, url: `https://github.com/${fullName}/issues/${number}` };
+  }
+  async commentOnIssue(_id: number, fullName: string, number: number, body: string) {
+    this.issues.find((i) => i.fullName === fullName && i.number === number)?.comments.push(body);
+  }
   async compareCommits(_id: number, fullName: string, base: string, head: string) {
     if (this.noCompare.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
     return this.compares.get(`${fullName} ${base}...${head}`) ?? "diverged";
@@ -124,4 +136,85 @@ export function tgUpdate(opts: { chatId?: number; text?: string; messageId?: num
       text: opts.text ?? "My payment failed",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slack, helpdesks, trackers (step 8)
+
+export const VALID_SLACK_TOKEN = "xoxb-test-valid-token";
+export const SLACK_SIGNING_SECRET = "slack-signing-secret-test-0123456789";
+
+export class FakeSlack implements SlackApi {
+  posts: Array<{ channel: string; text: string; threadTs?: string; buttons?: InlineButton[][]; ts: string }> = [];
+  updates: Array<{ channel: string; ts: string; text: string; buttons?: InlineButton[][] }> = [];
+  views: Array<{ triggerId: string; view: Record<string, unknown> }> = [];
+  ephemeral: Array<{ channel: string; user: string; text: string }> = [];
+  channels: SlackChannel[] = [
+    { id: "C0TEAM", name: "support-team", isPrivate: true, isShared: false },
+    { id: "C0ACME", name: "acme-shared", isPrivate: false, isShared: true },
+  ];
+  users = new Map<string, { name: string | null; email: string | null; isBot: boolean }>();
+  private seq = 1000;
+  async authTest(token: string) {
+    if (token !== VALID_SLACK_TOKEN) throw new SlackError("Slack refused the request (invalid_auth)", "invalid_auth");
+    return { teamId: "T_DEMO", teamName: "Demo Shop", botUserId: "U_BOT" };
+  }
+  async postMessage(_token: string, opts: { channel: string; text: string; threadTs?: string; buttons?: InlineButton[][] }) {
+    const ts = `1700000000.${String(++this.seq).padStart(6, "0")}`;
+    this.posts.push({ ...opts, ts });
+    return { ts };
+  }
+  async updateMessage(_token: string, opts: { channel: string; ts: string; text: string; buttons?: InlineButton[][] }) {
+    this.updates.push(opts);
+  }
+  async listChannels() {
+    return this.channels;
+  }
+  async userInfo(_token: string, userId: string) {
+    return this.users.get(userId) ?? { name: `User ${userId}`, email: null, isBot: false };
+  }
+  async openView(_token: string, triggerId: string, view: Record<string, unknown>) {
+    this.views.push({ triggerId, view });
+  }
+  async postEphemeral(_token: string, opts: { channel: string; user: string; text: string }) {
+    this.ephemeral.push(opts);
+  }
+  to(channel: string) {
+    return this.posts.filter((p) => p.channel === channel);
+  }
+}
+
+export class FakeHelpdesk implements HelpdeskApi {
+  tickets = new Map<string, Ticket>();
+  notes: Array<{ kind: string; ticketId: string; body: string }> = [];
+  failVerify = false;
+  async verify(conn: HelpdeskConn) {
+    if (this.failVerify) throw new HelpdeskError("Zendesk refused the credentials", 401);
+    return { name: "Agent Sam", ...(conn.kind === "intercom" ? { adminId: "991" } : {}) };
+  }
+  async fetchTicket(conn: HelpdeskConn, ticketId: string) {
+    const t = this.tickets.get(`${conn.kind}:${ticketId}`);
+    if (!t) throw new HelpdeskError("not found", 404);
+    return t;
+  }
+  async postNote(conn: HelpdeskConn, ticketId: string, body: string) {
+    this.notes.push({ kind: conn.kind, ticketId, body });
+    return { noteId: `n${this.notes.length}` };
+  }
+}
+
+export class FakeTrackers implements TrackerApi {
+  tickets: Array<{ kind: string; title: string; body: string; ref: string; comments: string[] }> = [];
+  async verify(kind: "linear" | "jira", creds: { apiKey?: string }) {
+    if (creds.apiKey?.startsWith("bad")) throw new TrackerError(`${kind} refused the credentials`, 401);
+    return { target: kind === "linear" ? "Engineering (ENG)" : "Support (SUP)" };
+  }
+  async createTicket(kind: "linear" | "jira", _c: unknown, _s: unknown, ticket: { title: string; body: string }) {
+    const ref = kind === "linear" ? `ENG-${this.tickets.length + 1}` : `SUP-${this.tickets.length + 1}`;
+    this.tickets.push({ kind, ...ticket, ref, comments: [] });
+    return { ref, url: kind === "linear" ? `https://linear.app/demo/issue/${ref}` : `https://demo.atlassian.net/browse/${ref}` };
+  }
+  async comment(_kind: "linear" | "jira", _c: unknown, _s: unknown, ref: string, body: string) {
+    this.tickets.find((t) => t.ref === ref)?.comments.push(body);
+  }
 }

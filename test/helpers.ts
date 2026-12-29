@@ -4,7 +4,7 @@ import { loadConfig } from "../src/config.js";
 import { getPrisma } from "../src/db.js";
 import type { AppDeps } from "../src/deps.js";
 import { BackgroundQueue } from "../src/jobs/queue.js";
-import { FakeGitHub, FakeTelegram } from "./fakes.js";
+import { FakeGitHub, FakeTelegram, FakeHelpdesk, FakeSlack, FakeTrackers } from "./fakes.js";
 import { signState } from "../src/lib/crypto.js";
 
 /** Links a fake GitHub installation to a workspace through the real callback flow. */
@@ -33,6 +33,9 @@ export function makeDeps(overrides: Partial<AppDeps> = {}): AppDeps {
     config: loadConfig(),
     queue: new BackgroundQueue(),
     telegram: new FakeTelegram(),
+    slack: new FakeSlack(),
+    helpdesk: new FakeHelpdesk(),
+    trackers: new FakeTrackers(),
     github: new FakeGitHub(),
     // Rejects everything unless a test passes a TestOidcIssuer verifier.
     oidc: {

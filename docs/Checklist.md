@@ -339,18 +339,18 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 20 (step 8): Slack, helpdesks, logs, trackers, private databases
 
-- [ ] Slack Connect shared channels: same flow as Telegram groups (client channel, team channel, buttons)
-- [ ] Helpdesk private notes with findings and a suggested reply: Zendesk
-- [ ] Helpdesk private notes: Intercom
-- [ ] Helpdesk private notes: Freshdesk
-- [ ] Helpdesk private notes: HubSpot
+- [x] Slack Connect shared channels: same flow as Telegram groups (client channel, team channel, buttons). *The customer's own Slack app from Fixloop's manifest; one webhook URL for all; replies go in the thread; Approve / Edit (dialog) / Discard for members whose Slack email matches their login. Not yet tested with a real Slack.*
+- [x] Helpdesk private notes with findings and a suggested reply: Zendesk. *A webhook only names the ticket; Fixloop reads it through the API, so a forged webhook can't inject text. Notes are added automatically (or after approval, per helpdesk). The team's replies there count as first reply.*
+- [x] Helpdesk private notes: Intercom (deliveries checked with the app's client secret)
+- [x] Helpdesk private notes: Freshdesk
+- [x] Helpdesk private notes: HubSpot (workflow webhook; note linked to the ticket)
 - [ ] Logs, read-only tools in the customer's Action: Sentry
 - [ ] Logs: CloudWatch
 - [ ] Logs: Datadog
 - [ ] Logs: Grafana Loki
-- [ ] Issue trackers: Linear
-- [ ] Issue trackers: GitHub Issues
-- [ ] Issue trackers: Jira
+- [x] Issue trackers: Linear. *"Create ticket" on the issue page with the findings and a link back; a comment when the fix is live.*
+- [x] Issue trackers: GitHub Issues (through the installed App; needs the Issues read and write permission added to the App)
+- [x] Issue trackers: Jira (Cloud, API token)
 - [ ] Private databases: self-hosted runner guide + workflow option
 - [ ] Private databases: a small connector container the customer runs
 - [ ] Live tests with real keys (Slack, helpdesks, logs, trackers): the founder adds the keys

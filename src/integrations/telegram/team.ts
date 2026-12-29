@@ -7,6 +7,8 @@ import { randomToken, sha256 } from "../../lib/crypto.js";
 import { HttpError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { approveAndSend, discardDraft, editDraft } from "../../replies/service.js";
+import { HELPDESK_LABEL } from "../helpdesk/client.js";
+import { CHANNEL_INCLUDE, channelActive, editText, isHelpdesk, replyTarget, sendText } from "../../channels/send.js";
 import type { InlineButton } from "./client.js";
 import type { IngestResult, TelegramUpdate } from "./ingest.js";
 import { botToken } from "./shared.js";
@@ -16,7 +18,7 @@ import { botToken } from "./shared.js";
 // - only teammates who linked their Telegram account to a Fixloop login can press the buttons;
 // - an instant "we got this" acknowledgement in customer chats, which can be turned off.
 
-type Deps = Pick<AppDeps, "db" | "telegram" | "config">;
+type Deps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">;
 type Integration = Pick<TelegramIntegration, "id" | "kind" | "botTokenEnc" | "workspaceId">;
 type Message = NonNullable<TelegramUpdate["message"]>;
 type CallbackQuery = NonNullable<TelegramUpdate["callback_query"]>;
@@ -69,10 +71,11 @@ export function userLinkReply(outcome: UserLinkOutcome): string {
 // ---------------------------------------------------------------------------------------------
 // Alerts
 
+/** Team groups in Telegram and team channels in Slack. */
 async function teamChats(db: Db, workspaceId: string) {
   return db.conversation.findMany({
-    where: { workspaceId, audience: "internal", chatType: "group", integration: { status: "active" } },
-    include: { integration: true },
+    where: { workspaceId, audience: "internal", chatType: "group", OR: [{ integration: { status: "active" } }, { slack: { status: "active" } }] },
+    include: CHANNEL_INCLUDE,
   });
 }
 
@@ -109,7 +112,7 @@ async function postToTeam(
   let posted = 0;
   for (const chat of await teamChats(deps.db, workspaceId)) {
     try {
-      const sent = await deps.telegram.sendMessage(botToken(chat.integration), { chatId: chat.externalChatId, text: alert.text, buttons: alert.buttons });
+      const sent = await sendText(deps, chat, { text: alert.text, buttons: alert.buttons });
       await deps.db.teamAlert.create({
         data: {
           workspaceId,
@@ -117,7 +120,7 @@ async function postToTeam(
           kind: alert.kind,
           issueId: alert.issueId ?? null,
           draftId: alert.draftId ?? null,
-          externalMessageId: String(sent.messageId),
+          externalMessageId: sent.messageId,
           text: alert.text,
         },
       });
@@ -187,9 +190,29 @@ async function draftCard(deps: Deps, draftId: string) {
 }
 
 export async function alertDraft(deps: Deps, draftId: string): Promise<void> {
+  if (await autoNote(deps, draftId)) return;
   const card = await draftCard(deps, draftId);
   if (!card || card.draft.status !== "draft") return;
   await postToTeam(deps, card.draft.workspaceId, { kind: "draft", text: card.text, issueId: card.draft.issueId, draftId, buttons: card.buttons });
+}
+
+/**
+ * Helpdesk tickets with auto notes on: the findings and suggested reply go straight to the ticket
+ * as a private note (the customer never sees it), and the team group just hears about it.
+ */
+async function autoNote(deps: Deps, draftId: string): Promise<boolean> {
+  const draft = await deps.db.draftReply.findUnique({ where: { id: draftId }, include: { issue: { include: { conversation: { include: { helpdesk: true } } } } } });
+  const hd = draft?.issue.conversation.helpdesk;
+  if (!draft || draft.status !== "draft" || !hd?.autoNote || hd.status !== "active") return false;
+  const out = await approveAndSend(deps, draft.workspaceId, draftId, null);
+  const where = `${HELPDESK_LABEL[hd.kind]} ticket #${draft.issue.conversation.externalChatId}`;
+  await postNotice(
+    deps,
+    draft.workspaceId,
+    out.status === "sent" ? `Findings and a suggested reply were added to ${where} as a private note.` : `Could not add the note to ${where}: ${out.sendError ?? "unknown error"}`,
+    draft.issueId,
+  );
+  return out.status === "sent";
 }
 
 export async function alertPr(deps: Deps, taskId: string): Promise<void> {
@@ -217,19 +240,14 @@ export async function alertPr(deps: Deps, taskId: string): Promise<void> {
  * buttons; a sent or discarded one shows who did it, without buttons.
  */
 export async function syncDraftCards(deps: Deps, draftId: string, done?: string): Promise<void> {
-  const cards = await deps.db.teamAlert.findMany({ where: { draftId, kind: "draft" }, include: { conversation: { include: { integration: true } } } });
+  const cards = await deps.db.teamAlert.findMany({ where: { draftId, kind: "draft" }, include: { conversation: { include: CHANNEL_INCLUDE } } });
   if (!cards.length) return;
   const fresh = done ? null : await draftCard(deps, draftId);
   for (const card of cards) {
-    if (card.conversation.integration.status !== "active") continue;
+    if (!channelActive(card.conversation)) continue;
     const text = fresh ? fresh.text : `${card.text}\n\n${done}`;
     try {
-      await deps.telegram.editMessageText(botToken(card.conversation.integration), {
-        chatId: card.conversation.externalChatId,
-        messageId: Number(card.externalMessageId),
-        text,
-        buttons: fresh?.buttons,
-      });
+      await editText(deps, card.conversation, card.externalMessageId, text, fresh?.buttons);
       if (fresh) await deps.db.teamAlert.update({ where: { id: card.id }, data: { text } });
     } catch (err) {
       logger.warn({ alertId: card.id, err: { message: (err as Error).message } }, "team card update failed");
@@ -259,18 +277,19 @@ export async function alertTaskFinished(deps: Deps, taskId: string): Promise<voi
 export async function sendAck(deps: Deps, issueId: string): Promise<boolean> {
   const issue = await deps.db.issue.findUnique({
     where: { id: issueId },
-    include: { workspace: true, conversation: { include: { client: true, integration: true } } },
+    include: { workspace: true, conversation: { include: { client: true, ...CHANNEL_INCLUDE } } },
   });
   if (!issue) return false;
   const c = issue.conversation;
-  if (c.audience !== "customer" || c.integration.status !== "active") return false;
+  // Helpdesks send their own auto-replies; Fixloop only adds private notes there.
+  if (c.audience !== "customer" || isHelpdesk(c) || !channelActive(c)) return false;
   const enabled = c.client?.ackEnabled ?? issue.workspace.ackEnabled;
   if (!enabled) return false;
   const text = issue.workspace.ackText?.trim() || DEFAULT_ACK;
   const first = await deps.db.message.findFirst({ where: { issueId, direction: "inbound" }, orderBy: { sentAt: "asc" } });
-  const replyTo = c.chatType === "group" && first?.externalMessageId ? Number(first.externalMessageId) : undefined;
+  const replyTo = c.chatType === "group" ? replyTarget(c, first) : null;
   try {
-    const sent = await deps.telegram.sendMessage(botToken(c.integration), { chatId: c.externalChatId, text, replyToMessageId: replyTo });
+    const sent = await sendText(deps, c, { text, replyTo });
     const now = new Date();
     await deps.db.message.create({
       data: {
@@ -278,7 +297,7 @@ export async function sendAck(deps: Deps, issueId: string): Promise<boolean> {
         conversationId: c.id,
         issueId,
         direction: "outbound",
-        externalMessageId: String(sent.messageId),
+        externalMessageId: sent.messageId,
         text,
         sentAt: now,
         idempotencyKey: `ack:${issueId}`,
@@ -345,7 +364,7 @@ export async function handleCallback(deps: Deps, integration: Integration, cq: C
 
   try {
     if (action === "a") {
-      const out = await approveAndSend(db, telegram, workspaceId, draftId, who.userId);
+      const out = await approveAndSend(deps, workspaceId, draftId, who.userId);
       if (out.status === "sent") {
         await answer("Sent.");
         await syncDraftCards(deps, draftId, `Sent by ${who.name}.`);

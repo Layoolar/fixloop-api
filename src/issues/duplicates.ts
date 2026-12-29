@@ -90,7 +90,7 @@ export async function joinIssue(db: Db, issueId: string, primaryId: string, acto
  * After triage: a duplicate joins the open issue and tells the team, and no second investigation
  * starts. Returns true when it joined. Never throws.
  */
-export async function joinIfDuplicate(deps: Pick<AppDeps, "db" | "telegram" | "config">, issueId: string): Promise<boolean> {
+export async function joinIfDuplicate(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">, issueId: string): Promise<boolean> {
   try {
     const primary = await findDuplicate(deps.db, issueId);
     if (!primary) return false;

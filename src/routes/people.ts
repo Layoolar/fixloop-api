@@ -162,7 +162,11 @@ export function peopleRoutes(deps: AppDeps): Router {
     const type = z.enum(["group", "private"]).optional().parse(req.query.type);
     const chats = await db.conversation.findMany({
       // Chats of a disconnected bot are history (their issues stay); only live chats can be linked.
-      where: { workspaceId: a.workspaceId, integration: { status: { not: "removed" } }, ...(type ? { chatType: type } : {}) },
+      where: {
+        workspaceId: a.workspaceId,
+        OR: [{ integration: { status: { not: "removed" } } }, { slack: { status: { not: "removed" } } }, { helpdesk: { status: { not: "removed" } } }],
+        ...(type ? { chatType: type } : {}),
+      },
       orderBy: { lastMessageAt: "desc" },
       take: 200,
       include: { client: true, _count: { select: { issues: { where: { status: { notIn: ["resolved", "closed"] } } } } } },
@@ -170,6 +174,7 @@ export function peopleRoutes(deps: AppDeps): Router {
     res.json({
       conversations: chats.map((c) => ({
         id: c.id,
+        source: c.source,
         chatType: c.chatType,
         title: c.title ?? c.endUserName,
         audience: c.audience,

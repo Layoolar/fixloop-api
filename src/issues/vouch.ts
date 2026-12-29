@@ -30,13 +30,13 @@ export async function vouchReporter(
   const now = new Date();
 
   return db.$transaction(async (tx) => {
-    const key = { workspaceId_source_externalRef: { workspaceId: opts.workspaceId, source: "telegram", externalRef: first.senderRef! } };
+    const key = { workspaceId_source_externalRef: { workspaceId: opts.workspaceId, source: issue.conversation.source, externalRef: first.senderRef! } };
     const existing = await tx.contact.findUnique({ where: key });
     if (existing?.role === "internal") throw conflict("This person is on your own team; they already get full answers.", "internal");
     const verified = { role: "end_customer" as const, customerRef, verifiedAt: now, verifiedByUserId: opts.userId };
     const contact = await tx.contact.upsert({
       where: key,
-      create: { workspaceId: opts.workspaceId, externalRef: first.senderRef!, displayName: first.senderName, ...verified },
+      create: { workspaceId: opts.workspaceId, source: issue.conversation.source, externalRef: first.senderRef!, displayName: first.senderName, ...verified },
       update: verified,
     });
     await audit(tx, {

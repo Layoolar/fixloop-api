@@ -90,7 +90,7 @@ export async function reporterContext(
   ]);
   const refs = [...new Set(senders.map((s) => s.senderRef!))];
   const contacts = refs.length
-    ? await db.contact.findMany({ where: { workspaceId: issue.workspaceId, source: "telegram", externalRef: { in: refs } }, include: { client: true } })
+    ? await db.contact.findMany({ where: { workspaceId: issue.workspaceId, source: conversation.source, externalRef: { in: refs } }, include: { client: true } })
     : [];
   const byRef = new Map(contacts.map((c) => [c.externalRef, c]));
   // The person who opened the issue decides in a private chat; in a group the chat decides.

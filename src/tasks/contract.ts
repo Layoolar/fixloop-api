@@ -29,7 +29,7 @@ export const investigationModelOutput = z.object({
   facts: z.array(
     z.object({
       statement: z.string(),
-      evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: z.string() })),
+      evidence: z.array(z.object({ type: z.enum(["sql", "code", "log"]), ref: z.string() })),
     }),
   ),
   hypotheses: z.array(z.string()),
@@ -76,6 +76,15 @@ const queryRecord = z.object({
   database: str(40).nullable().optional(),
 });
 
+export const logQueryRecord = z.object({
+  id: str(20),
+  source: z.enum(["sentry", "datadog", "cloudwatch", "loki"]),
+  query: str(2000),
+  count: z.number().int().min(0),
+  duration_ms: z.number().int().min(0),
+  error: str(500).nullable(),
+});
+
 export const investigationResult = z.object({
   status: z.enum(["answered", "needs_more_info", "insufficient_evidence", "needs_code_change"]),
   diagnosis: str(6000),
@@ -83,7 +92,7 @@ export const investigationResult = z.object({
     .array(
       z.object({
         statement: str(1500),
-        evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: str(500) })).max(10),
+        evidence: z.array(z.object({ type: z.enum(["sql", "code", "log"]), ref: str(500) })).max(10),
       }),
     )
     .max(25),
@@ -105,6 +114,8 @@ export const investigationResult = z.object({
   continue_in_repo: str(200).nullable().optional(),
   handoff_notes: str(3000).nullable().optional(),
   queries: z.array(queryRecord).max(30),
+  // Optional: log and error searches run in the customer's Action (step 8). Older Actions leave it out.
+  log_queries: z.array(logQueryRecord).max(30).optional(),
   files_examined: z.array(str(400)).max(200),
 });
 

@@ -1,0 +1,94 @@
+import type { Conversation, HelpdeskConnection, SlackIntegration, TelegramIntegration } from "@prisma/client";
+import type { AppDeps } from "../deps.js";
+import { decrypt } from "../lib/crypto.js";
+import { HELPDESK_LABEL, HelpdeskError, type HelpdeskConn, type HelpdeskCreds } from "../integrations/helpdesk/client.js";
+import { SlackError } from "../integrations/slack/client.js";
+import { TelegramError, type InlineButton } from "../integrations/telegram/client.js";
+import { botToken } from "../integrations/telegram/shared.js";
+
+// One way to talk to any conversation: Telegram chats, Slack channels and DMs, and helpdesk
+// tickets (where "sending" posts a private note for the team, never a reply to the customer).
+
+export const CHANNEL_INCLUDE = { integration: true, slack: true, helpdesk: true } as const;
+
+export type ChannelConversation = Conversation & {
+  integration: TelegramIntegration | null;
+  slack: SlackIntegration | null;
+  helpdesk: HelpdeskConnection | null;
+};
+
+type Deps = Pick<AppDeps, "telegram" | "slack" | "helpdesk">;
+
+/** A send failed in a way that is safe to show (no tokens, no URLs). */
+export class ChannelError extends Error {}
+
+export function channelActive(c: ChannelConversation): boolean {
+  return (c.integration ?? c.slack ?? c.helpdesk)?.status === "active";
+}
+
+export function channelName(c: ChannelConversation): string {
+  if (c.integration) return "Telegram bot";
+  if (c.slack) return "Slack app";
+  if (c.helpdesk) return HELPDESK_LABEL[c.helpdesk.kind];
+  return "channel";
+}
+
+/** Helpdesk tickets get private notes: replies are sent by the team from the helpdesk itself. */
+export const isHelpdesk = (c: Pick<ChannelConversation, "helpdeskId">) => !!c.helpdeskId;
+
+export const slackToken = (s: Pick<SlackIntegration, "botTokenEnc">) => decrypt(s.botTokenEnc);
+
+export function helpdeskConn(h: HelpdeskConnection): HelpdeskConn {
+  return { kind: h.kind, domain: h.domain, creds: JSON.parse(decrypt(h.credentialsEnc)) as HelpdeskCreds };
+}
+
+/** What to reply to: the message itself in Telegram; the thread's first message in Slack. */
+export function replyTarget(c: Pick<ChannelConversation, "slackIntegrationId">, m: { externalMessageId: string | null; replyToExternalId: string | null } | null): string | null {
+  if (!m?.externalMessageId) return null;
+  return c.slackIntegrationId ? (m.replyToExternalId ?? m.externalMessageId) : m.externalMessageId;
+}
+
+/**
+ * Sends text to the conversation. `replyTo` is the external id of the message to answer:
+ * a Telegram reply, a Slack thread. Returns the new message's external id.
+ */
+export async function sendText(deps: Deps, c: ChannelConversation, opts: { text: string; replyTo?: string | null; buttons?: InlineButton[][] }): Promise<{ messageId: string }> {
+  try {
+    if (c.integration) {
+      const replyTo = opts.replyTo ? Number(opts.replyTo) : undefined;
+      const sent = await deps.telegram.sendMessage(botToken(c.integration), {
+        chatId: c.externalChatId,
+        text: opts.text,
+        replyToMessageId: Number.isFinite(replyTo) ? replyTo : undefined,
+        buttons: opts.buttons,
+      });
+      return { messageId: String(sent.messageId) };
+    }
+    if (c.slack) {
+      const sent = await deps.slack.postMessage(slackToken(c.slack), {
+        channel: c.externalChatId,
+        text: opts.text,
+        threadTs: c.chatType === "group" && opts.replyTo ? opts.replyTo : undefined,
+        buttons: opts.buttons,
+      });
+      return { messageId: sent.ts };
+    }
+    if (c.helpdesk) {
+      const note = await deps.helpdesk.postNote(helpdeskConn(c.helpdesk), c.externalChatId, opts.text);
+      return { messageId: `note:${note.noteId}` };
+    }
+  } catch (err) {
+    if (err instanceof TelegramError || err instanceof SlackError || err instanceof HelpdeskError) throw new ChannelError(err.message.slice(0, 300));
+    throw new ChannelError(`Could not reach the ${channelName(c)}`);
+  }
+  throw new ChannelError("This conversation has no channel");
+}
+
+/** Replaces a message the bot sent (team cards). Buttons are removed unless given again. */
+export async function editText(deps: Deps, c: ChannelConversation, messageId: string, text: string, buttons?: InlineButton[][]): Promise<void> {
+  if (c.integration) {
+    await deps.telegram.editMessageText(botToken(c.integration), { chatId: c.externalChatId, messageId: Number(messageId), text, buttons });
+  } else if (c.slack) {
+    await deps.slack.updateMessage(slackToken(c.slack), { channel: c.externalChatId, ts: messageId, text, buttons });
+  }
+}

@@ -65,6 +65,9 @@ model Workspace {
   systems       System[]
   knowledge     KnowledgeArticle[]
   playbooks     Playbook[]
+  slack         SlackIntegration[]
+  helpdesks     HelpdeskConnection[]
+  trackers      TrackerConnection[]
 }
 
 enum DeploySignal {
@@ -330,27 +333,35 @@ enum ChatAudience {
 }
 
 model Conversation {
-  id             String              @id @default(cuid())
-  workspaceId    String
-  source         String              @default("telegram")
-  integrationId  String
-  externalChatId String
-  chatType       ChatType            @default(private)
-  title          String?
-  audience       ChatAudience        @default(customer)
-  clientId       String?
-  endUserRef     String?
-  endUserName    String?
-  lastMessageAt  DateTime            @default(now())
-  createdAt      DateTime            @default(now())
-  workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  integration    TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
-  client         Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  messages       Message[]
-  issues         Issue[]
-  teamAlerts     TeamAlert[]
+  id                 String               @id @default(cuid())
+  workspaceId        String
+  /// telegram, slack, or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
+  source             String               @default("telegram")
+  /// Exactly one of the three channel links is set.
+  integrationId      String?
+  slackIntegrationId String?
+  helpdeskId         String?
+  externalChatId     String
+  chatType           ChatType             @default(private)
+  title              String?
+  audience           ChatAudience         @default(customer)
+  clientId           String?
+  endUserRef         String?
+  endUserName        String?
+  lastMessageAt      DateTime             @default(now())
+  createdAt          DateTime             @default(now())
+  workspace          Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integration        TelegramIntegration? @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  slack              SlackIntegration?    @relation(fields: [slackIntegrationId], references: [id], onDelete: Cascade)
+  helpdesk           HelpdeskConnection?  @relation(fields: [helpdeskId], references: [id], onDelete: Cascade)
+  client             Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  messages           Message[]
+  issues             Issue[]
+  teamAlerts         TeamAlert[]
 
   @@unique([integrationId, externalChatId])
+  @@unique([slackIntegrationId, externalChatId])
+  @@unique([helpdeskId, externalChatId])
   @@index([workspaceId])
 }
 
@@ -481,6 +492,10 @@ model Issue {
   slaAlertedAt    DateTime?
   /// What resolved it (diagnosis and the reply sent), for similar issues later.
   resolution      String?
+  /// The ticket in the team's issue tracker (Linear, Jira, GitHub Issues), when one was created.
+  trackerKind     TrackerKind?
+  trackerRef      String?
+  trackerUrl      String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -823,4 +838,78 @@ model CliToken {
 
   @@index([userId])
   @@index([workspaceId])
+}
+
+// ---------- Slack, helpdesks, issue trackers (step 8) ----------
+
+/// The customer's own Slack app (from Fixloop's manifest), installed in their Slack workspace.
+model SlackIntegration {
+  id               String            @id @default(cuid())
+  workspaceId      String
+  teamId           String
+  teamName         String?
+  botUserId        String
+  botTokenEnc      String
+  signingSecretEnc String
+  status           IntegrationStatus @default(active)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations    Conversation[]
+
+  @@unique([workspaceId, teamId])
+  @@index([teamId])
+}
+
+enum HelpdeskKind {
+  zendesk
+  intercom
+  freshdesk
+  hubspot
+}
+
+/// A helpdesk the customer already uses. New tickets become issues; findings and the suggested
+/// reply go back as a private note. Nothing reaches the end customer from Fixloop.
+model HelpdeskConnection {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  kind              HelpdeskKind
+  /// zendesk: the subdomain (acme); freshdesk: acme.freshdesk.com; others: empty.
+  domain            String?
+  /// Encrypted JSON with the API credentials for this kind.
+  credentialsEnc    String
+  /// The secret Fixloop gave for the helpdesk's webhook (only its hash is kept).
+  webhookSecretHash String
+  /// Post the private note as soon as the investigation finishes (notes are internal).
+  autoNote          Boolean           @default(true)
+  status            IntegrationStatus @default(active)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations     Conversation[]
+
+  @@unique([workspaceId, kind])
+}
+
+enum TrackerKind {
+  linear
+  jira
+  github
+}
+
+/// Where "Create ticket" sends an issue. GitHub Issues uses the installed GitHub App.
+model TrackerConnection {
+  id             String            @id @default(cuid())
+  workspaceId    String
+  kind           TrackerKind
+  /// Encrypted JSON credentials (none for GitHub).
+  credentialsEnc String?
+  /// linear: { teamId }; jira: { site, projectKey, issueType }; github: { repositoryId }
+  settings       Json
+  status         IntegrationStatus @default(active)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind])
 }

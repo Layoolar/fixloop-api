@@ -2,6 +2,9 @@ import type { Config } from "./config.js";
 import { getPrisma } from "./db.js";
 import type { AppDeps } from "./deps.js";
 import { createTelegramClient } from "./integrations/telegram/client.js";
+import { createSlackClient } from "./integrations/slack/client.js";
+import { createHelpdeskClient } from "./integrations/helpdesk/client.js";
+import { createTrackerClient } from "./integrations/trackers/client.js";
 import { createGitHubClient } from "./integrations/github/client.js";
 import { BackgroundQueue } from "./jobs/queue.js";
 import { logger } from "./lib/logger.js";
@@ -29,6 +32,9 @@ export function buildDeps(config: Config): AppDeps {
     config,
     queue,
     telegram: createTelegramClient(),
+    slack: createSlackClient(),
+    helpdesk: createHelpdeskClient(),
+    trackers: createTrackerClient(),
     github,
     oidc: createOidcVerifier({ audience: config.OIDC_AUDIENCE }),
   };

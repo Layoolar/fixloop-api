@@ -12,7 +12,7 @@ const patchBody = z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS)
 /** Edit, approve-and-send, discard (Plan §13). Any workspace member may approve. */
 export function draftRoutes(deps: AppDeps): Router {
   const r = Router();
-  const { db, telegram } = deps;
+  const { db } = deps;
   r.use(requireAuth(db));
 
   // Keep the team group's card for this draft in step with what happened here.
@@ -32,7 +32,7 @@ export function draftRoutes(deps: AppDeps): Router {
 
   r.post("/:id/approve", async (req, res) => {
     const a = requireCan(req, "reply");
-    const draft = await approveAndSend(db, telegram, a.workspaceId, String(req.params.id), a.userId);
+    const draft = await approveAndSend(deps, a.workspaceId, String(req.params.id), a.userId);
     if (draft.status === "sent") await sync(draft.id, (n) => `Sent by ${n} in Fixloop.`, a.userId);
     res.status(draft.status === "sent" ? 200 : 502).json({ draft: serializeDraft(draft) });
   });

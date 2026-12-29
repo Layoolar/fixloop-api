@@ -19,6 +19,8 @@ import { knowledgeRoutes, metricsRoutes } from "./routes/knowledge.js";
 import { cliRoutes } from "./routes/cli.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
+import { connectionRoutes } from "./routes/connections.js";
+import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -39,6 +41,16 @@ export function createApp(deps: AppDeps) {
 
   app.use(
     express.json({
+      limit: "256kb",
+      verify: (req, _res, buf) => {
+        (req as express.Request).rawBody = buf;
+      },
+    }),
+  );
+  // Slack sends button presses as a form; the exact bytes are kept for its signature check.
+  app.use(
+    express.urlencoded({
+      extended: false,
       limit: "256kb",
       verify: (req, _res, buf) => {
         (req as express.Request).rawBody = buf;
@@ -86,6 +98,8 @@ export function createApp(deps: AppDeps) {
   app.use("/api/workspace", workspaceRoutes(deps));
   app.use("/api/integrations", integrationRoutes(deps));
   app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
+  app.use("/api/webhooks", channelWebhookRoutes(deps));
+  app.use("/api/connections", connectionRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));
   app.use("/api/tasks", taskRoutes(deps));
