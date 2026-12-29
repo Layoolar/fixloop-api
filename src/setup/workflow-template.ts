@@ -30,6 +30,8 @@ export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databa
 #   Reading a system's other repos (hub mode), one of:
 #     variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY   your own GitHub App (\`npx fixloop hub-app\`)
 #     secret FIXLOOP_HUB_TOKEN                                         a fine-grained read-only token (\`npx fixloop hub-token\`)
+#   Optional log search (investigate jobs only, read-only keys; pick sources in .fixloop.yml "logs"):
+#     SENTRY_AUTH_TOKEN, DATADOG_API_KEY + DATADOG_APP_KEY, LOKI_TOKEN, FIXLOOP_AWS_ACCESS_KEY_ID + FIXLOOP_AWS_SECRET_ACCESS_KEY
 #   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (\`npx fixloop runner\`). Default: GitHub's ubuntu-latest.
 name: Fixloop
 run-name: Fixloop \${{ inputs.mode }} \${{ inputs.task_id }}
@@ -78,6 +80,13 @@ ${hubStep(false)}      - uses: ${actionRef}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           database-url: \${{ secrets.FIXLOOP_DATABASE_URL }}
           hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}${databases}
+          log-secrets: |
+            SENTRY_AUTH_TOKEN=\${{ secrets.SENTRY_AUTH_TOKEN }}
+            DATADOG_API_KEY=\${{ secrets.DATADOG_API_KEY }}
+            DATADOG_APP_KEY=\${{ secrets.DATADOG_APP_KEY }}
+            LOKI_TOKEN=\${{ secrets.LOKI_TOKEN }}
+            AWS_ACCESS_KEY_ID=\${{ secrets.FIXLOOP_AWS_ACCESS_KEY_ID }}
+            AWS_SECRET_ACCESS_KEY=\${{ secrets.FIXLOOP_AWS_SECRET_ACCESS_KEY }}
 
   fix:
     if: inputs.mode == 'fix'

@@ -344,15 +344,15 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [x] Helpdesk private notes: Intercom (deliveries checked with the app's client secret)
 - [x] Helpdesk private notes: Freshdesk
 - [x] Helpdesk private notes: HubSpot (workflow webhook; note linked to the ticket)
-- [ ] Logs, read-only tools in the customer's Action: Sentry
-- [ ] Logs: CloudWatch
-- [ ] Logs: Datadog
-- [ ] Logs: Grafana Loki
+- [x] Logs, read-only tools in the customer's Action: Sentry. *`search_logs` and `get_error_details`; keys only in the investigate job (`log-secrets`), sources in `.fixloop.yml logs`; each search is logged as `l1`, `l2`… and facts must cite it; results masked; never further back than `lookback_hours`.*
+- [x] Logs: CloudWatch (FilterLogEvents, signed in the Action without the AWS SDK)
+- [x] Logs: Datadog
+- [x] Logs: Grafana Loki (plain text matched inside your selector, or raw LogQL)
 - [x] Issue trackers: Linear. *"Create ticket" on the issue page with the findings and a link back; a comment when the fix is live.*
 - [x] Issue trackers: GitHub Issues (through the installed App; needs the Issues read and write permission added to the App)
 - [x] Issue trackers: Jira (Cloud, API token)
-- [ ] Private databases: self-hosted runner guide + workflow option
-- [ ] Private databases: a small connector container the customer runs
+- [x] Private databases: self-hosted runner guide + workflow option (`FIXLOOP_RUNS_ON`, `npx fixloop runner`, docs page "Private databases")
+- [x] Private databases: a small connector container the customer runs. *`connector/` in fixloop-actions; the Action uses it when the database URL is `https://fixloop:<token>@host`; it checks the SQL again, runs it read-only, masks columns, rate-limits and logs queries; requests can only narrow its limits.*
 - [ ] Live tests with real keys (Slack, helpdesks, logs, trackers): the founder adds the keys
 - [ ] WhatsApp, email, Discord (later)
 - [ ] On-call alerts; assignment, SLAs and priorities (later)
