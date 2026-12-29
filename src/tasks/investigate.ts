@@ -6,6 +6,7 @@ import type { GitHubApi } from "../integrations/github/client.js";
 import type { TriageOutcome } from "../triage/service.js";
 import { ACTIVE_STATES, createTask, dispatchTask } from "./service.js";
 import { chainTarget, systemForIssue } from "../systems/service.js";
+import { looksLikeIssue } from "../triage/detect.js";
 
 type Actor = { type: "user"; id: string } | { type: "system" };
 
@@ -109,6 +110,11 @@ export async function autoInvestigate(db: Db, github: GitHubApi, issueId: string
   const issue = await db.issue.findUnique({ where: { id: issueId }, include: { workspace: true } });
   if (!issue || !issue.workspace.autoInvestigate || issue.status !== "open") return;
   const latest = await db.message.findFirst({ where: { conversationId: issue.conversationId }, orderBy: { sentAt: "desc" } });
+  // After a reply, "thanks" or "ok" needs no new run.
+  if (issue.firstReplyAt) {
+    const last = await db.message.findFirst({ where: { issueId, direction: "inbound" }, orderBy: { sentAt: "desc" } });
+    if (last && !looksLikeIssue(last.text)) return;
+  }
   try {
     await startInvestigation(db, github, {
       workspaceId: issue.workspaceId,

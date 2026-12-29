@@ -15,6 +15,7 @@ import { taskRoutes } from "./routes/tasks.js";
 import { issueRoutes } from "./routes/issues.js";
 import { peopleRoutes } from "./routes/people.js";
 import { systemRoutes } from "./routes/systems.js";
+import { knowledgeRoutes, metricsRoutes } from "./routes/knowledge.js";
 import { cliRoutes } from "./routes/cli.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
@@ -93,6 +94,8 @@ export function createApp(deps: AppDeps) {
   app.use("/api/cli", cliRoutes(deps));
   app.use("/api/drafts", draftRoutes(deps));
   app.use("/api/systems", systemRoutes(deps));
+  app.use("/api/knowledge", knowledgeRoutes(deps));
+  app.use("/api/metrics", metricsRoutes(deps));
   app.use("/api/agent", agentRoutes(deps));
 
   app.use((_req, _res) => {

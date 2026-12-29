@@ -22,6 +22,27 @@ import { onTaskCompleted } from "./outcomes.js";
 import { finishTask } from "./service.js";
 import { reporterContext } from "../issues/trust.js";
 import { systemPayload } from "../systems/service.js";
+import { buildKnowledge } from "../issues/knowledge.js";
+
+/**
+ * A new message in an issue that was already investigated and answered: the earlier findings and
+ * the reply sent, so the agent can answer from them and only query what's new.
+ */
+async function followUpContext(db: Db, task: Task) {
+  if (task.type !== "investigate" || !task.issueId) return null;
+  const [previous, reply] = await Promise.all([
+    db.task.findFirst({ where: { issueId: task.issueId, type: "investigate", state: "completed", id: { not: task.id } }, orderBy: { finishedAt: "desc" } }),
+    db.draftReply.findFirst({ where: { issueId: task.issueId, status: "sent" }, orderBy: { sentAt: "desc" } }),
+  ]);
+  if (!previous || !reply) return null;
+  const r = (previous.result ?? {}) as { diagnosis?: unknown; facts?: unknown };
+  return {
+    diagnosis: typeof r.diagnosis === "string" ? r.diagnosis.slice(0, 2000) : null,
+    facts: Array.isArray(r.facts) ? r.facts.slice(0, 10) : [],
+    replySent: reply.body.slice(0, 2000),
+    repliedAt: reply.sentAt,
+  };
+}
 
 const JOB_TOKEN_PREFIX = "fljt_";
 
@@ -159,6 +180,9 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
 
   // Read at run time, so a retry after a support agent links someone uses the new trust level.
   const reporter = issue && task.type === "investigate" ? await reporterContext(db, issue) : null;
+  const knowledge = issue && task.type === "investigate" ? await buildKnowledge(db, issue) : null;
+  const followUp = await followUpContext(db, task);
+  const extra = { ...(reporter ? { reporter } : {}), ...(knowledge ? { knowledge } : {}), ...(followUp ? { followUp } : {}) };
 
   const policy = task.type === "fix" ? FIX_POLICY : task.type === "investigate" ? INVESTIGATE_POLICY : CONNECTION_TEST_POLICY;
   const outputSchema = task.type === "fix" ? modelOutputSchema(fixModelOutput) : task.type === "investigate" ? modelOutputSchema(investigationModelOutput) : null;
@@ -192,11 +216,11 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
           })),
         }
       : null,
-    instructions: reporter ? { ...(task.instructions as Record<string, unknown>), reporter } : task.instructions,
+    instructions: Object.keys(extra).length ? { ...(task.instructions as Record<string, unknown>), ...extra } : task.instructions,
     policy,
     outputSchema,
     limits: {
-      maxTurns: LIMITS.maxTurns[task.type],
+      maxTurns: followUp ? LIMITS.followUpMaxTurns : LIMITS.maxTurns[task.type],
       timeoutMs: task.mode === "fix" ? LIMITS.modeTimeoutMs.fix : LIMITS.modeTimeoutMs.investigate,
       draftReplyChars: LIMITS.draftReplyChars,
       resultBytes: LIMITS.resultBytes,

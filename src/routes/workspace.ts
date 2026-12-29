@@ -10,6 +10,7 @@ import { setupStatus } from "../setup/status.js";
 import { deleteWorkspace } from "../workspace/delete.js";
 import { ACTIVE_STATES } from "../tasks/service.js";
 import { DEFAULT_ACK } from "../integrations/telegram/team.js";
+import { DEFAULT_FIXED_NOTICE } from "../tasks/deploys.js";
 
 const patchBody = z
   .object({
@@ -19,10 +20,30 @@ const patchBody = z
     identityLookupHint: z.string().trim().max(500).nullable().optional(),
     ackEnabled: z.boolean().optional(),
     ackText: z.string().trim().max(500).nullable().optional(),
+    deploySignal: z.enum(["merge", "deployment", "release"]).optional(),
+    deployEnvironment: z.string().trim().min(1).max(100).optional(),
+    fixedNoticeText: z.string().trim().max(1000).nullable().optional(),
+    weeklySummary: z.boolean().optional(),
+    slaMinutes: z.number().int().min(5).max(10_080).nullable().optional(),
+    styleNotes: z.string().trim().max(1500).nullable().optional(),
   })
   .strict();
 
-type WsRow = { id: string; name: string; autoInvestigate: boolean; clientScopeHint: string | null; identityLookupHint: string | null; ackEnabled: boolean; ackText: string | null };
+type WsRow = {
+  id: string;
+  name: string;
+  autoInvestigate: boolean;
+  clientScopeHint: string | null;
+  identityLookupHint: string | null;
+  ackEnabled: boolean;
+  ackText: string | null;
+  deploySignal: string;
+  deployEnvironment: string;
+  fixedNoticeText: string | null;
+  weeklySummary: boolean;
+  slaMinutes: number | null;
+  styleNotes: string | null;
+};
 const wsView = (ws: WsRow) => ({
   id: ws.id,
   name: ws.name,
@@ -32,6 +53,13 @@ const wsView = (ws: WsRow) => ({
   ackEnabled: ws.ackEnabled,
   ackText: ws.ackText,
   defaultAckText: DEFAULT_ACK,
+  deploySignal: ws.deploySignal,
+  deployEnvironment: ws.deployEnvironment,
+  fixedNoticeText: ws.fixedNoticeText,
+  defaultFixedNoticeText: DEFAULT_FIXED_NOTICE,
+  weeklySummary: ws.weeklySummary,
+  slaMinutes: ws.slaMinutes,
+  styleNotes: ws.styleNotes,
 });
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;

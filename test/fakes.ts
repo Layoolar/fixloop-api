@@ -47,6 +47,14 @@ export class FakeGitHub implements GitHubApi {
   async listUserInstallationIds(token: string) {
     return this.oauthCodes.get(token.replace("user-token-", "")) ?? [];
   }
+  /** "repo base...head" -> status; anything not listed is "diverged". */
+  compares = new Map<string, "ahead" | "behind" | "identical" | "diverged">();
+  /** Repos where compare fails, as it does without the Contents permission. */
+  noCompare = new Set<string>();
+  async compareCommits(_id: number, fullName: string, base: string, head: string) {
+    if (this.noCompare.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    return this.compares.get(`${fullName} ${base}...${head}`) ?? "diverged";
+  }
 }
 import { TelegramError } from "../src/integrations/telegram/client.js";
 

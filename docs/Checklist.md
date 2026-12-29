@@ -310,18 +310,19 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 18 (step 6): Close the loop, duplicates, dashboard and better answers (§6)
 
-- [ ] Track merges and deploys (GitHub deployments or a release tag)
-- [ ] Close the loop: when the fix is merged and deployed, every reporter is told (a person approves the message)
-- [ ] Duplicates: new reports join the open issue ("3 clients affected"); severity rises with reporters
-- [ ] Dashboard: first-reply time, resolution time, drafts sent unchanged, PRs merged, hours saved
-- [ ] Weekly summary to the team group
-- [ ] Knowledge: docs, runbooks and past resolved issues as context (kept in the customer's repo or in Fixloop, their choice)
-- [ ] Learn from draft edits (what the team changes before sending)
-- [ ] Playbooks per issue type
-- [ ] Replies in the reporter's language
-- [ ] Follow-up answers from known facts, without a full new run
-- [ ] Faster runs: cache the Claude Code install and dependencies; self-hosted runners for teams that have them
-- [ ] Alerts and SLAs: alert the team group if a client issue has no reply in 30 minutes
+- [x] Track merges and deploys (GitHub deployments or a release tag): Settings picks merge, deployment (with environment) or release
+- [x] Close the loop: when the fix is merged and deployed, every reporter is told (a person approves the message); sending it resolves the issue
+- [x] Duplicates: new reports join the open issue ("3 clients affected"); severity rises with reporters; a person can join or split by hand
+- [x] Dashboard: first-reply time, resolution time, drafts sent unchanged, PRs merged, hours saved (Overview page)
+- [x] Weekly summary to the team group
+- [x] Knowledge: docs, runbooks and past resolved issues as context (kept in the customer's repo or in Fixloop, their choice); past issues only from the same client
+- [x] Learn from draft edits (what the team changes before sending), plus written style notes
+- [x] Playbooks per issue type (by triage category and words in the report)
+- [x] Replies in the reporter's language
+- [x] Follow-up answers from known facts, without a full new run: a short run (12 turns) that starts from the earlier findings; "thanks" after a reply starts nothing
+- [x] Faster runs: cache the Claude Code install and dependencies; self-hosted runners for teams that have them (`fixloop runner`)
+- [x] Alerts and SLAs: alert the team group if a client issue has no reply in 30 minutes (time set in Settings)
+- [ ] Live test: merge a fix, see "it's fixed" cards in the team group, send one
 
 ## Phase 19 (step 7): Billing, roles and audit before the first paid contract (§7)
 

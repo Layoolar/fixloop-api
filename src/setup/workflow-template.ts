@@ -30,6 +30,7 @@ export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databa
 #   Reading a system's other repos (hub mode), one of:
 #     variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY   your own GitHub App (\`npx fixloop hub-app\`)
 #     secret FIXLOOP_HUB_TOKEN                                         a fine-grained read-only token (\`npx fixloop hub-token\`)
+#   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (\`npx fixloop runner\`). Default: GitHub's ubuntu-latest.
 name: Fixloop
 run-name: Fixloop \${{ inputs.mode }} \${{ inputs.task_id }}
 on:
@@ -58,7 +59,7 @@ concurrency:
 jobs:
   investigate:
     if: inputs.mode == 'investigate'
-    runs-on: ubuntu-latest
+    runs-on: \${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -80,7 +81,7 @@ ${hubStep(false)}      - uses: ${actionRef}
 
   fix:
     if: inputs.mode == 'fix'
-    runs-on: ubuntu-latest
+    runs-on: \${{ fromJSON(vars.FIXLOOP_RUNS_ON || '"ubuntu-latest"') }}
     timeout-minutes: 30
     permissions:
       contents: write

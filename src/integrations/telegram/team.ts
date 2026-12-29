@@ -103,7 +103,7 @@ async function issueContext(db: Db, issueId: string) {
 async function postToTeam(
   deps: Deps,
   workspaceId: string,
-  alert: { kind: "new_issue" | "draft" | "pr"; text: string; issueId?: string; draftId?: string; buttons?: InlineButton[][] },
+  alert: { kind: "new_issue" | "draft" | "pr" | "notice"; text: string; issueId?: string; draftId?: string; buttons?: InlineButton[][] },
 ): Promise<number> {
   let posted = 0;
   for (const chat of await teamChats(deps.db, workspaceId)) {
@@ -128,6 +128,27 @@ async function postToTeam(
   return posted;
 }
 
+/** A plain message to the team group (with an "Open in Fixloop" button when there's an issue). Never throws. */
+export async function postNotice(deps: Deps, workspaceId: string, text: string, issueId?: string): Promise<number> {
+  try {
+    const open = issueId ? openButton(deps, issueId) : [];
+    const link = issueId && !open.length ? `\n\n${issueUrl(deps, issueId)}` : "";
+    return await postToTeam(deps, workspaceId, { kind: "notice", text: text + link, issueId, buttons: open.length ? [open] : undefined });
+  } catch (err) {
+    logger.warn({ workspaceId, err: { message: (err as Error).message } }, "team notice failed");
+    return 0;
+  }
+}
+
+/** The fix is live: say so, then one Approve card per reporter's "it's fixed" message. */
+export async function alertFixLive(deps: Deps, taskId: string, draftIds: string[]): Promise<void> {
+  const task = await deps.db.task.findUnique({ where: { id: taskId }, include: { issue: true } });
+  if (!task?.issue) return;
+  const who = draftIds.length === 1 ? "the reporter" : `all ${draftIds.length} reporters`;
+  await postNotice(deps, task.workspaceId, `Fix is live: ${task.issue.summary ?? "issue"}\nApprove the "it's fixed" message to ${who} below.`, task.issue.id);
+  for (const id of draftIds) await alertDraft(deps, id);
+}
+
 export async function alertNewIssue(deps: Deps, issueId: string): Promise<void> {
   const ctx = await issueContext(deps.db, issueId);
   if (!ctx || ctx.issue.conversation.audience !== "customer") return;
@@ -148,7 +169,7 @@ async function draftCard(deps: Deps, draftId: string) {
     ? "\n\nWho is this? Not confirmed yet. Confirm it in Fixloop and a fuller reply is ready."
     : "";
   const text =
-    `Draft reply for ${ctx.from}${summary}\n\n` +
+    (draft.kind === "fixed_notice" ? `"It's fixed" message for ${ctx.from}${summary}\n\n` : `Draft reply for ${ctx.from}${summary}\n\n`) +
     `They said: "${cut(ctx.lastText, QUOTE_MAX)}"\n\n` +
     `Reply:\n${cut(draft.body, CARD_BODY_MAX)}${unconfirmed}` +
     (link.startsWith("https://") ? "" : `\n\n${link}`);

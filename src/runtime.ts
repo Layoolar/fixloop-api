@@ -5,6 +5,8 @@ import { createTelegramClient } from "./integrations/telegram/client.js";
 import { createGitHubClient } from "./integrations/github/client.js";
 import { BackgroundQueue } from "./jobs/queue.js";
 import { logger } from "./lib/logger.js";
+import { joinIfDuplicate } from "./issues/duplicates.js";
+import { runPeriodicChecks } from "./workspace/metrics.js";
 import { autoInvestigate } from "./tasks/investigate.js";
 import { createOidcVerifier } from "./tasks/oidc.js";
 import { sweepTasks } from "./tasks/service.js";
@@ -38,22 +40,27 @@ export function buildDeps(config: Config): AppDeps {
       ? createAnthropicTriageClient({ apiKey: config.ANTHROPIC_API_KEY, model: config.TRIAGE_MODEL })
       : createBasicTriageClient(),
     queue,
-    (issueId, outcome) => autoInvestigate(db, github, issueId, outcome),
+    async (issueId, outcome) => {
+      // Another report of an open problem joins that issue instead of starting a second investigation.
+      if (outcome.status === "ok" && (await joinIfDuplicate(deps, issueId))) return;
+      await autoInvestigate(db, github, issueId, outcome);
+    },
   );
   deps.triage = triage;
   deps.onInboundMessage = (issueId) => triage.schedule(issueId);
   return deps;
 }
 
-/** Expires unclaimed and overdue tasks every minute. Returns a stop function. */
+/** Every minute: expires unclaimed and overdue tasks, alerts late replies, sends weekly summaries. Returns a stop function. */
 export function startSweeper(deps: AppDeps, intervalMs = 60_000): () => void {
   let running = false;
   const timer = setInterval(() => {
     if (running) return;
     running = true;
     sweepTasks(deps.db)
-      .then((r) => {
+      .then(async (r) => {
         if (r.expired) logger.info({ expired: r.expired }, "sweeper expired tasks");
+        await runPeriodicChecks(deps);
       })
       .catch((err: Error) => logger.error({ err: { message: err.message } }, "sweeper failed"))
       .finally(() => {

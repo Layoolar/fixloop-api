@@ -14,19 +14,32 @@ datasource db {
 // ---------- Tenancy and auth ----------
 
 model Workspace {
-  id                 String   @id @default(cuid())
-  name               String
-  autoInvestigate    Boolean  @default(true)
+  id                  String       @id @default(cuid())
+  name                String
+  autoInvestigate     Boolean      @default(true)
   /// How a client's rows are found in the customer's database, e.g. "orders.merchant_id and customers.merchant_id".
-  clientScopeHint    String?
+  clientScopeHint     String?
   /// How to recognise a chat user in the customer's database, e.g. "customers.telegram_username matches the Telegram username".
-  identityLookupHint String?
+  identityLookupHint  String?
   /// Send "we got this" right away when a new issue comes in from a customer chat.
-  ackEnabled         Boolean  @default(true)
+  ackEnabled          Boolean      @default(true)
   /// Custom acknowledgement text; null = the default.
-  ackText            String?
-  createdAt          DateTime @default(now())
-  updatedAt          DateTime @updatedAt
+  ackText             String?
+  /// When a merged fix counts as live: at merge, on a successful GitHub deployment, or on a published release.
+  deploySignal        DeploySignal @default(merge)
+  /// GitHub deployment environment that counts (deploySignal = deployment).
+  deployEnvironment   String       @default("production")
+  /// "It's fixed" message to reporters; null = the default.
+  fixedNoticeText     String?
+  /// Weekly numbers to the team group.
+  weeklySummary       Boolean      @default(true)
+  lastWeeklySummaryAt DateTime?
+  /// Alert the team group when a client issue has no reply after this many minutes; null = off.
+  slaMinutes          Int?         @default(30)
+  /// The team's own style notes for drafts ("sign off as The Acme team").
+  styleNotes          String?
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
@@ -44,6 +57,46 @@ model Workspace {
   cliTokens     CliToken[]
   telegramUsers TelegramUserLink[]
   systems       System[]
+  knowledge     KnowledgeArticle[]
+  playbooks     Playbook[]
+}
+
+enum DeploySignal {
+  merge
+  deployment
+  release
+}
+
+/// Docs and runbooks kept in Fixloop, given to investigations as context.
+model KnowledgeArticle {
+  id          String    @id @default(cuid())
+  workspaceId String
+  title       String
+  body        String
+  tags        String[]  @default([])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// Steps to follow first for one kind of issue ("failed payout: check payouts, provider status, webhook log").
+model Playbook {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  /// Triage categories it applies to (bug, question, incident, ...); empty = any.
+  categories  String[]  @default([])
+  /// Words in the report that select it; empty = category only.
+  keywords    String[]  @default([])
+  steps       String
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }
 
 model User {
@@ -226,6 +279,8 @@ enum TeamAlertKind {
   draft
   pr
   edit_prompt
+  /// Plain notices: duplicates, late replies, weekly summary, fixes that went live.
+  notice
 }
 
 /// A message the bot posted in a team group, so it can be updated (buttons removed, "Sent by ...") later.
@@ -401,15 +456,29 @@ model Issue {
   targetRepoId    String?
   /// The product this issue is about, when the workspace has several systems.
   systemId        String?
+  /// Another report of the same problem: this issue joined that one.
+  duplicateOfId   String?
+  /// First human-approved reply (the instant acknowledgement doesn't count).
+  firstReplyAt    DateTime?
+  resolvedAt      DateTime?
+  /// The fix is live (merged, deployed or released, per the workspace's deploy signal).
+  fixedAt         DateTime?
+  /// The team group was told the reply is late.
+  slaAlertedAt    DateTime?
+  /// What resolved it (diagnosis and the reply sent), for similar issues later.
+  resolution      String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  duplicateOf     Issue?       @relation("IssueDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates      Issue[]      @relation("IssueDuplicates")
   tasks           Task[]
   drafts          DraftReply[]
   messages        Message[]
 
   @@index([workspaceId, status])
+  @@index([duplicateOfId])
   @@index([conversationId])
 }
 
@@ -580,7 +649,7 @@ enum AttemptState {
 
 /// One PR of a fix. A cross-repo fix (hub mode) has one per changed repo: one change set.
 model TaskPullRequest {
-  id         String   @id @default(cuid())
+  id         String    @id @default(cuid())
   taskId     String
   /// owner/name
   repository String
@@ -588,11 +657,14 @@ model TaskPullRequest {
   url        String
   branch     String
   /// Merge and deploy in this order (1 first).
-  mergeOrder Int      @default(1)
-  status     PrStatus @default(open)
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  mergeOrder Int       @default(1)
+  status     PrStatus  @default(open)
+  mergeSha   String?
+  mergedAt   DateTime?
+  deployedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  task       Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
   @@unique([taskId, repository])
   @@index([repository, number])
@@ -639,6 +711,12 @@ enum DraftStatus {
   send_failed
 }
 
+enum DraftKind {
+  reply
+  /// "It's fixed": sent to every reporter once the fix is live.
+  fixed_notice
+}
+
 model DraftReply {
   id                 String      @id @default(cuid())
   workspaceId        String
@@ -654,6 +732,9 @@ model DraftReply {
   ifVerifiedBody     String?
   /// Who the investigation thinks the reporter is: [{ customer_ref, name, reason }].
   identityCandidates Json?
+  kind               DraftKind   @default(reply)
+  /// What the machine wrote, to learn from the team's edits.
+  originalBody       String?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

@@ -12,6 +12,8 @@ import { serializeTask } from "../tasks/service.js";
 import { reporterContext } from "../issues/trust.js";
 import { vouchReporter } from "../issues/vouch.js";
 import { syncDraftCards } from "../integrations/telegram/team.js";
+import { joinIssue } from "../issues/duplicates.js";
+import { resolutionText } from "../issues/knowledge.js";
 import { serializeContact } from "./people.js";
 
 const STATUSES = ["open", "investigating", "awaiting_approval", "replied", "fix_in_progress", "pr_opened", "resolved", "closed"] as const;
@@ -51,6 +53,7 @@ const fixBody = z
   .strict();
 
 const draftBody =z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS) }).strict();
+const joinBody = z.object({ issueId: z.string().min(1).max(100).nullable() }).strict();
 
 /** Inbox and issue detail (Plan §13). */
 export function issueRoutes(deps: AppDeps): Router {
@@ -72,6 +75,7 @@ export function issueRoutes(deps: AppDeps): Router {
       include: {
         conversation: { select: { endUserName: true, source: true, lastMessageAt: true, chatType: true, title: true, client: { select: { name: true } } } },
         drafts: { where: { status: { in: ["draft", "send_failed"] } }, select: { id: true } },
+        _count: { select: { duplicates: true } },
       },
     });
     const lastMessages = await Promise.all(
@@ -96,6 +100,10 @@ export function issueRoutes(deps: AppDeps): Router {
           ? { text: lastMessages[idx]!.text.slice(0, 200), direction: lastMessages[idx]!.direction, senderName: lastMessages[idx]!.senderName }
           : null,
         pendingDrafts: i.drafts.length,
+        /** This issue and the reports that joined it. */
+        reporters: 1 + i._count.duplicates,
+        duplicateOfId: i.duplicateOfId,
+        fixedAt: i.fixedAt,
         createdAt: i.createdAt,
         updatedAt: i.updatedAt,
       })),
@@ -106,7 +114,11 @@ export function issueRoutes(deps: AppDeps): Router {
     const a = auth(req);
     const issue = await db.issue.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
-      include: { conversation: { include: { integration: { select: { botUsername: true, status: true } }, client: true } } },
+      include: {
+        conversation: { include: { integration: { select: { botUsername: true, status: true } }, client: true } },
+        duplicateOf: { select: { id: true, summary: true, status: true } },
+        duplicates: { select: { id: true, summary: true, status: true, createdAt: true, conversation: { select: { title: true, endUserName: true, client: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } },
+      },
     });
     if (!issue) throw notFound("Issue not found");
     const [messages, tasks, drafts] = await Promise.all([
@@ -139,6 +151,18 @@ export function issueRoutes(deps: AppDeps): Router {
         suggestedRepoId: issue.suggestedRepoId,
         targetRepoId: issue.targetRepoId,
         systemId: issue.systemId,
+        duplicateOf: issue.duplicateOf,
+        duplicates: issue.duplicates.map((d) => ({
+          id: d.id,
+          summary: d.summary,
+          status: d.status,
+          from: d.conversation.client?.name ?? d.conversation.title ?? d.conversation.endUserName ?? null,
+          createdAt: d.createdAt,
+        })),
+        reporters: 1 + issue.duplicates.length,
+        firstReplyAt: issue.firstReplyAt,
+        resolvedAt: issue.resolvedAt,
+        fixedAt: issue.fixedAt,
         createdAt: issue.createdAt,
         updatedAt: issue.updatedAt,
       },
@@ -175,9 +199,40 @@ export function issueRoutes(deps: AppDeps): Router {
       const system = await db.system.findFirst({ where: { id: body.systemId, workspaceId: a.workspaceId } });
       if (!system) throw badRequest("Unknown system");
     }
-    const updated = await db.issue.update({ where: { id: issue.id }, data: body });
+    const closing = (body.status === "resolved" || body.status === "closed") && issue.status !== body.status;
+    const reopening = body.status === "open" && (issue.status === "resolved" || issue.status === "closed");
+    const updated = await db.issue.update({
+      where: { id: issue.id },
+      data: {
+        ...body,
+        ...(closing ? { resolvedAt: issue.resolvedAt ?? new Date(), resolution: await resolutionText(db, issue.id) } : {}),
+        ...(reopening ? { resolvedAt: null } : {}),
+      },
+    });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "issue.updated", targetType: "issue", targetId: issue.id, metadata: body });
     res.json({ issue: { id: updated.id, status: updated.status, targetRepoId: updated.targetRepoId, systemId: updated.systemId } });
+  });
+
+  // Join another open issue as a duplicate (issueId), or split it off again (null).
+  r.post("/:id/join", async (req, res) => {
+    const a = auth(req);
+    const body = joinBody.parse(req.body);
+    const issue = await db.issue.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!issue) throw notFound("Issue not found");
+    if (body.issueId === null) {
+      await db.issue.update({ where: { id: issue.id }, data: { duplicateOfId: null } });
+      await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "issue.duplicate_split", targetType: "issue", targetId: issue.id, metadata: { from: issue.duplicateOfId } });
+      res.json({ ok: true, reporters: 1 });
+      return;
+    }
+    const primary = await db.issue.findFirst({ where: { id: body.issueId, workspaceId: a.workspaceId } });
+    if (!primary || primary.id === issue.id) throw badRequest("Unknown issue");
+    // One level only: join the issue the other one joined, and bring this one's own duplicates along.
+    const target = primary.duplicateOfId ?? primary.id;
+    if (target === issue.id) throw badRequest("That issue already joined this one");
+    await db.issue.updateMany({ where: { duplicateOfId: issue.id }, data: { duplicateOfId: target } });
+    const reporters = await joinIssue(db, issue.id, target, { type: "user", id: a.userId });
+    res.json({ ok: true, reporters });
   });
 
   r.post("/:id/investigate", async (req, res) => {

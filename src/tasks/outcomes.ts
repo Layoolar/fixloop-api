@@ -29,7 +29,7 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
     await db.$transaction(async (tx) => {
       // An older machine-written draft nobody touched is replaced by the new one.
       await tx.draftReply.updateMany({
-        where: { issueId: task.issueId!, status: "draft", taskId: { not: null } },
+        where: { issueId: task.issueId!, status: "draft", taskId: { not: null }, kind: "reply" },
         data: { status: "discarded" },
       });
       const identity = result.identity as { candidates?: Array<{ customer_ref: string; name: string | null; reason: string }>; draft_if_verified?: string | null } | null | undefined;
@@ -40,6 +40,7 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
           issueId: task.issueId!,
           taskId: task.id,
           body: body.slice(0, 4000),
+          originalBody: body.slice(0, 4000),
           // Held back until a support agent confirms who the reporter is (POST /api/issues/:id/vouch).
           ifVerifiedBody: candidates.length && identity?.draft_if_verified?.trim() ? identity.draft_if_verified.trim().slice(0, 4000) : null,
           identityCandidates: candidates.length ? candidates : undefined,

@@ -38,6 +38,8 @@ export interface GitHubApi {
   ): Promise<DispatchResult>;
   exchangeOAuthCode(code: string): Promise<string>;
   listUserInstallationIds(userToken: string): Promise<number[]>;
+  /** How `head` relates to `base` (commits or tags): "ahead" or "identical" means head includes base. */
+  compareCommits(installationId: number, fullName: string, base: string, head: string): Promise<"ahead" | "behind" | "identical" | "diverged">;
 }
 
 export class GitHubError extends Error {
@@ -180,6 +182,16 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
       // Current API returns 200 with run details; older versions return 204 with no body.
       if (status === 200 && data?.workflow_run_id) return { runId: data.workflow_run_id, runUrl: data.html_url };
       return {};
+    },
+
+    async compareCommits(installationId, fullName, base, head) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ status: "ahead" | "behind" | "identical" | "diverged" }>(
+        "GET",
+        `/repos/${fullName}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`,
+        token,
+      );
+      return data.status;
     },
 
     async exchangeOAuthCode(code) {

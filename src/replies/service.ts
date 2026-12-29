@@ -5,6 +5,7 @@ import { conflict, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { TelegramError, type TelegramApi } from "../integrations/telegram/client.js";
 import { botToken } from "../integrations/telegram/shared.js";
+import { resolutionText } from "../issues/knowledge.js";
 
 // Draft replies (Plan §5.2 steps 6-7). Nothing reaches the end user without a human approving it.
 
@@ -116,12 +117,19 @@ export async function approveAndSend(
       },
     });
     await tx.conversation.update({ where: { id: issue.conversationId }, data: { lastMessageAt: now } });
-    await tx.issue.updateMany({
-      where: { id: issue.id, status: { in: ["open", "investigating", "awaiting_approval"] } },
-      data: { status: "replied" },
-    });
+    if (!issue.firstReplyAt) await tx.issue.updateMany({ where: { id: issue.id, firstReplyAt: null }, data: { firstReplyAt: now } });
+    if (draft.kind === "fixed_notice") {
+      // The loop is closed: the reporter was told it's fixed.
+      await tx.issue.updateMany({ where: { id: issue.id, status: { not: "closed" } }, data: { status: "resolved", resolvedAt: issue.resolvedAt ?? now } });
+    } else {
+      await tx.issue.updateMany({
+        where: { id: issue.id, status: { in: ["open", "investigating", "awaiting_approval"] } },
+        data: { status: "replied" },
+      });
+    }
     await audit(tx, { workspaceId, actorType: "user", actorId: userId, action: "draft.sent", targetType: "draft", targetId: draft.id, metadata: { issueId: issue.id } });
   });
+  if (draft.kind === "fixed_notice") await db.issue.update({ where: { id: issue.id }, data: { resolution: await resolutionText(db, issue.id) } });
   return db.draftReply.findUniqueOrThrow({ where: { id: draft.id } });
 }
 
@@ -130,7 +138,10 @@ export function serializeDraft(d: DraftReply) {
     id: d.id,
     issueId: d.issueId,
     taskId: d.taskId,
+    kind: d.kind,
     body: d.body,
+    /** The team changed what the machine wrote. */
+    edited: d.originalBody !== null && d.originalBody !== d.body,
     status: d.status,
     approvedByUserId: d.approvedByUserId,
     sendError: d.sendError,

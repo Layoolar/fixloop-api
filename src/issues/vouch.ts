@@ -60,7 +60,7 @@ export async function vouchReporter(
     const swapped = await tx.draftReply.updateMany({
       where: { id: pending.id, status: { in: ["draft", "send_failed"] } },
       data: matches
-        ? { body: pending.ifVerifiedBody!, ifVerifiedBody: null, identityCandidates: Prisma.DbNull }
+        ? { body: pending.ifVerifiedBody!, originalBody: pending.ifVerifiedBody!, ifVerifiedBody: null, identityCandidates: Prisma.DbNull }
         : { ifVerifiedBody: null }, // written for someone else: it must never be used now
     });
     const redrafted = matches && swapped.count === 1;

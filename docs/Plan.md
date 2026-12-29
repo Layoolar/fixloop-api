@@ -325,6 +325,7 @@ Child processes (tests, install) get a scrubbed environment with no Anthropic ke
 
 - **Permissions:** Metadata read (mandatory), Actions read & write (dispatch, list workflows, run status), Pull requests read (PR status). **No Contents, no Administration, no Secrets.**
 - **Webhook events:** `installation`, `installation_repositories`, `workflow_run` (catches runs that fail before reporting, mapped by `run-name`), `pull_request`.
+- **Close the loop (step 6):** add Deployments read and the `deployment_status` event for the "deployment" deploy signal. Without Contents, a deploy of the default branch that started after the merge counts as including it. The "release" signal needs Contents read and the `release` event (Contents also lets Fixloop check exactly which commits a deploy includes). The default signal, "merge", needs nothing new.
 - **Install verification:**
   1. Turn on "Request user authorization (OAuth) during installation".
   2. Fixloop's install link carries a signed, short-lived `state` that ties the install to the workspace and the logged-in user.
