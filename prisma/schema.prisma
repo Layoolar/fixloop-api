@@ -43,6 +43,7 @@ model Workspace {
   contacts      Contact[]
   cliTokens     CliToken[]
   telegramUsers TelegramUserLink[]
+  systems       System[]
 }
 
 model User {
@@ -398,6 +399,8 @@ model Issue {
   triageStatus    TriageStatus @default(pending)
   suggestedRepoId String?
   targetRepoId    String?
+  /// The product this issue is about, when the workspace has several systems.
+  systemId        String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -434,6 +437,38 @@ model GitHubInstallation {
   @@index([workspaceId])
 }
 
+/// How a system's jobs read its other repos. Fixloop never holds this key.
+enum HubAccess {
+  /// No cross-repo access: investigations chain from repo to repo.
+  none
+  /// The customer's own GitHub App (made by the CLI); its key is a secret in their repo.
+  github_app
+  /// A fine-grained read-only token saved as a secret.
+  token
+}
+
+/// A product made of several repos (and databases), e.g. widget + backend + risk service.
+model System {
+  id           String       @id @default(cuid())
+  workspaceId  String
+  name         String
+  description  String?
+  /// The repo whose workflow runs the system's investigations.
+  hubRepoId    String?
+  hubAccess    HubAccess    @default(none)
+  /// { edges: [{ from, to, via }] }: which service calls which, from env var names, base URLs, compose files.
+  serviceMap   Json?
+  /// [{ name, description }]: read-only databases; each is the secret FIXLOOP_DB_<NAME> in the hub repo.
+  databases    Json?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  repositories Repository[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
 enum WorkflowStatus {
   unknown
   missing
@@ -450,6 +485,8 @@ model Repository {
   private             Boolean            @default(true)
   description         String?
   isInvestigationHome Boolean            @default(false)
+  /// The system (product) this repo is part of.
+  systemId            String?
   enabled             Boolean            @default(true)
   workflowStatus      WorkflowStatus     @default(unknown)
   lastCheckedAt       DateTime?
@@ -457,6 +494,7 @@ model Repository {
   updatedAt           DateTime           @updatedAt
   workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   installation        GitHubInstallation @relation(fields: [installationRef], references: [id], onDelete: Cascade)
+  system              System?            @relation(fields: [systemId], references: [id], onDelete: SetNull)
   tasks               Task[]
 
   @@unique([installationRef, githubRepoId])
@@ -494,38 +532,39 @@ enum PrStatus {
 }
 
 model Task {
-  id              String        @id @default(cuid())
+  id              String            @id @default(cuid())
   workspaceId     String
   issueId         String?
   repositoryId    String
   type            TaskType
   mode            TaskMode
-  state           TaskState     @default(created)
+  state           TaskState         @default(created)
   instructions    Json
   baseBranch      String
   parentTaskId    String?
   createdByUserId String?
-  idempotencyKey  String        @unique
+  idempotencyKey  String            @unique
   result          Json?
   failureCategory String?
   failureSummary  String?
   prNumber        Int?
   prUrl           String?
   prBranch        String?
-  prStatus        PrStatus      @default(not_created)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  prStatus        PrStatus          @default(not_created)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
   dispatchedAt    DateTime?
   startedAt       DateTime?
   finishedAt      DateTime?
-  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  issue           Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
-  repository      Repository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  parent          Task?         @relation("TaskFollowUp", fields: [parentTaskId], references: [id], onDelete: SetNull)
-  followUps       Task[]        @relation("TaskFollowUp")
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue           Issue?            @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  repository      Repository        @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  parent          Task?             @relation("TaskFollowUp", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  followUps       Task[]            @relation("TaskFollowUp")
   attempts        TaskAttempt[]
   events          TaskEvent[]
   drafts          DraftReply[]
+  pullRequests    TaskPullRequest[]
 
   @@index([workspaceId, state])
   @@index([issueId])
@@ -537,6 +576,26 @@ enum AttemptState {
   finished
   superseded
   expired
+}
+
+/// One PR of a fix. A cross-repo fix (hub mode) has one per changed repo: one change set.
+model TaskPullRequest {
+  id         String   @id @default(cuid())
+  taskId     String
+  /// owner/name
+  repository String
+  number     Int
+  url        String
+  branch     String
+  /// Merge and deploy in this order (1 first).
+  mergeOrder Int      @default(1)
+  status     PrStatus @default(open)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+  task       Task     @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, repository])
+  @@index([repository, number])
 }
 
 model TaskAttempt {

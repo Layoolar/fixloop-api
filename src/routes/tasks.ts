@@ -37,6 +37,7 @@ export function taskRoutes(deps: AppDeps): Router {
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
       include: {
         repository: { select: { fullName: true } },
+        pullRequests: true,
         attempts: { orderBy: { number: "asc" } },
         events: { orderBy: { createdAt: "asc" }, take: 500 },
       },

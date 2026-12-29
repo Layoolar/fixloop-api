@@ -21,6 +21,7 @@ import { CONNECTION_TEST_POLICY, FIX_POLICY, INVESTIGATE_POLICY } from "./prompt
 import { onTaskCompleted } from "./outcomes.js";
 import { finishTask } from "./service.js";
 import { reporterContext } from "../issues/trust.js";
+import { systemPayload } from "../systems/service.js";
 
 const JOB_TOKEN_PREFIX = "fljt_";
 
@@ -147,6 +148,7 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
         take: LIMITS.conversationMessages,
       })
     : [];
+  const system = task.type === "connection_test" ? null : await systemPayload(db, repo.id);
   const otherRepos =
     task.type === "investigate"
       ? await db.repository.findMany({
@@ -166,6 +168,8 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
     task: { id: task.id, type: task.type, mode: task.mode, attempt: ctx.attempt.number, baseBranch: task.baseBranch },
     repository: { fullName: repo.fullName, defaultBranch: repo.defaultBranch },
     otherRepositories: otherRepos,
+    // The product this repo belongs to: its other repos, service map and databases. Null when not in a system.
+    system,
     issue: issue
       ? {
           id: issue.id,
@@ -232,6 +236,7 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
 
   const { task } = ctx;
   let update: { state: "completed" | "failed" } & Prisma.TaskUpdateManyMutationInput;
+  let changeSet: Array<{ repository: string; number: number; url: string; branch: string; merge_order: number }> = [];
   if (body.outcome === "succeeded") {
     const schema = task.type === "fix" ? fixResult : task.type === "investigate" ? investigationResult : connectionTestResult;
     const parsed = schema.safeParse(body.result);
@@ -249,6 +254,12 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
     if (task.type === "fix") {
       const fix = parsed.data as z.infer<typeof fixResult>;
       if (fix.pr) update = { ...update, prNumber: fix.pr.number, prUrl: fix.pr.url, prBranch: fix.pr.branch, prStatus: "open" };
+      const prs = fix.pull_requests?.length
+        ? fix.pull_requests
+        : fix.pr
+          ? [{ repository: (await db.repository.findUniqueOrThrow({ where: { id: task.repositoryId } })).fullName, number: fix.pr.number, url: fix.pr.url, branch: fix.pr.branch, merge_order: 1 }]
+          : [];
+      changeSet = prs;
     }
   } else {
     if (!body.failure) throw new HttpError(400, "invalid_result", "failure is required when outcome is not succeeded");
@@ -271,6 +282,14 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
   }
   const ok = await finishTask(db, task.id, ["running"], update, { type: "runner", id: ctx.attempt.githubRunId?.toString() });
   if (!ok) throw conflict("Task is no longer running", "invalid_state");
+  // One row per PR of the fix (a cross-repo fix has several): "2 of 3 merged".
+  for (const pr of changeSet.filter((p) => p.url.startsWith("https://github.com/"))) {
+    await db.taskPullRequest.upsert({
+      where: { taskId_repository: { taskId: task.id, repository: pr.repository } },
+      create: { taskId: task.id, repository: pr.repository, number: pr.number, url: pr.url, branch: pr.branch, mergeOrder: pr.merge_order },
+      update: { number: pr.number, url: pr.url, branch: pr.branch, mergeOrder: pr.merge_order },
+    });
+  }
   if (update.state === "completed") await onTaskCompleted(db, task.id);
   return { duplicate: false, state: update.state };
 }

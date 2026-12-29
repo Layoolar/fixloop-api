@@ -294,18 +294,18 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 17 (step 5): Systems, hub mode and many databases (§3A–F)
 
-- [ ] "System": a group of repos, imported from a `.code-workspace` file, a GitHub topic or tick boxes
-- [ ] Each system has its repos, databases, service map and one investigation home
-- [ ] Hub mode, default: the customer's own small GitHub App, made by the setup CLI (manifest flow); its key is a secret in their repo; the job gets a short-lived token with `actions/create-github-app-token`
-- [ ] Hub mode, fallback: a fine-grained read-only token (PAT) saved as a secret
-- [ ] Setup CLI and Claude Code skill set up hub mode
-- [ ] Service map built from env var names, client base URLs, queue names, shared packages and compose files
-- [ ] Service map shown as a graph, given to the agent as context, and editable by the customer
-- [ ] Several databases (one read-only secret each, e.g. `FIXLOOP_DB_ACCOUNTS`) with a map of which holds what; the agent picks the right one
-- [ ] Redaction rules per database
-- [ ] Cross-repo fixes as one change set: linked PRs, each with its merge and deploy order; one status ("2 of 3 merged")
-- [ ] Shared contract changes (API shape) flagged for extra review
-- [ ] Fallback without hub mode: chained investigations, repo to repo
+- [x] "System": a group of repos, imported from a `.code-workspace` file, a GitHub topic or tick boxes (Systems page and `fixloop system`)
+- [x] Each system has its repos, databases, service map and one investigation home (the hub repo); an issue can be set to a system
+- [x] Hub mode, default: the customer's own small GitHub App, made by the setup CLI (manifest flow); its key is a secret in their repo; the job gets a short-lived token with `actions/create-github-app-token`
+- [x] Hub mode, fallback: a fine-grained read-only token (PAT) saved as a secret (`fixloop hub-token`)
+- [x] Setup CLI and Claude Code skill set up hub mode (`hub-app`, `hub-token`, `workflow --system`; skill step 8)
+- [x] Service map built from env var names, client base URLs, queue names, shared packages and compose files (`fixloop system-map`, on the laptop; only names are sent)
+- [x] Service map shown as a graph, given to the agent as context, and editable by the customer
+- [x] Several databases (one read-only secret each, e.g. `FIXLOOP_DB_ACCOUNTS`) with a map of which holds what; the agent picks the right one; every query is logged with its database
+- [x] Redaction rules per database (`.fixloop.yml` `databases.<name>`: schemas, tables, redacted columns)
+- [x] Cross-repo fixes as one change set: linked PRs, each with its merge and deploy order; one status ("2 of 3 merged")
+- [x] Shared contract changes (API shape) flagged for extra review (OpenAPI, protobuf, GraphQL, JSON Schema, `contracts/`)
+- [x] Fallback without hub mode: chained investigations, repo to repo (at most 3 hops)
 - [ ] Live test with two repos and two databases
 
 ## Phase 18 (step 6): Close the loop, duplicates, dashboard and better answers (§6)

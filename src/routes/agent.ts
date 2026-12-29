@@ -4,6 +4,7 @@ import { unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { eventBody, exchangeBody, resultBody } from "../tasks/contract.js";
 import { alertTaskFinished } from "../integrations/telegram/team.js";
+import { continueInvestigation } from "../tasks/investigate.js";
 import { authenticateJobToken, buildTaskPayload, exchangeJobToken, recordEvent, recordResult } from "../tasks/runner.js";
 
 /** Runner endpoints (Plan §13). No session: OIDC for the exchange, a job token for the rest. */
@@ -43,6 +44,7 @@ export function agentRoutes(deps: AppDeps): Router {
     const out = await recordResult(db, ctx, body, req.rawBody?.length ?? 0);
     if (!out.duplicate) {
       deps.onTaskFinished?.(ctx.task.id);
+      await continueInvestigation(db, deps.github, ctx.task.id);
       await alertTaskFinished(deps, ctx.task.id);
     }
     res.json(out);

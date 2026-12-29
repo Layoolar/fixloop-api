@@ -171,17 +171,22 @@ export async function alertDraft(deps: Deps, draftId: string): Promise<void> {
 }
 
 export async function alertPr(deps: Deps, taskId: string): Promise<void> {
-  const task = await deps.db.task.findUnique({ where: { id: taskId } });
-  if (!task?.issueId || !task.prUrl) return;
+  const task = await deps.db.task.findUnique({ where: { id: taskId }, include: { pullRequests: { orderBy: { mergeOrder: "asc" } } } });
+  if (!task?.issueId) return;
+  const prs = task.pullRequests.length ? task.pullRequests.map((p) => ({ repo: p.repository, url: p.url })) : task.prUrl ? [{ repo: null, url: task.prUrl }] : [];
+  if (!prs.length) return;
   const ctx = await issueContext(deps.db, task.issueId);
   if (!ctx) return;
-  const text = `Fix ready for review (issue from ${ctx.from}):\n${task.prUrl}`;
+  const text =
+    prs.length > 1
+      ? `Fix ready for review (issue from ${ctx.from}): ${prs.length} PRs, merge in this order:\n${prs.map((p, i) => `${i + 1}. ${p.repo}: ${p.url}`).join("\n")}`
+      : `Fix ready for review (issue from ${ctx.from}):\n${prs[0]!.url}`;
   const open = openButton(deps, task.issueId);
   await postToTeam(deps, task.workspaceId, {
     kind: "pr",
     text,
     issueId: task.issueId,
-    buttons: [[{ text: "Open PR", url: task.prUrl }, ...open]],
+    buttons: [[{ text: prs.length > 1 ? "Open first PR" : "Open PR", url: prs[0]!.url }, ...open]],
   });
 }
 
@@ -218,7 +223,7 @@ export async function alertTaskFinished(deps: Deps, taskId: string): Promise<voi
     if (task.type === "investigate") {
       const draft = await deps.db.draftReply.findFirst({ where: { taskId, status: "draft" }, orderBy: { createdAt: "desc" } });
       if (draft) await alertDraft(deps, draft.id);
-    } else if (task.type === "fix" && task.prUrl) {
+    } else if (task.type === "fix") {
       await alertPr(deps, taskId);
     }
   } catch (err) {

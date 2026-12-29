@@ -43,6 +43,9 @@ export const investigationModelOutput = z.object({
       draft_if_verified: z.string().nullable(),
     })
     .nullable(),
+  // Systems without hub access: the repo of the system to continue in, and what to pass on. Null otherwise.
+  continue_in_repo: z.string().nullable(),
+  handoff_notes: z.string().nullable(),
 });
 
 /** Fix output produced by the agent (the Action adds diff, tests and PR facts itself). */
@@ -51,6 +54,8 @@ export const fixModelOutput = z.object({
   changed_because: z.string(),
   risks: z.array(z.string()),
   confident: z.boolean(),
+  // Cross-repo fixes (hub mode): repo full names in the order their PRs must be merged and deployed. Null for one repo.
+  merge_order: z.array(z.string()).nullable(),
 });
 
 // ---------- What the Action posts back (validated strictly) ----------
@@ -65,6 +70,8 @@ const queryRecord = z.object({
   duration_ms: z.number().int().min(0),
   error: str(500).nullable().optional(),
   rows: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  // Which of a system's named databases (absent with one database).
+  database: str(40).nullable().optional(),
 });
 
 export const investigationResult = z.object({
@@ -92,6 +99,9 @@ export const investigationResult = z.object({
     })
     .nullable()
     .optional(),
+  // Optional: Actions released before systems leave these out.
+  continue_in_repo: str(200).nullable().optional(),
+  handoff_notes: str(3000).nullable().optional(),
   queries: z.array(queryRecord).max(30),
   files_examined: z.array(str(400)).max(200),
 });
@@ -111,6 +121,13 @@ export const fixResult = z.object({
     .object({ number: z.number().int().positive(), url: z.string().url().max(500), branch: str(250), draft: z.boolean() })
     .nullable(),
   violations: z.array(str(400)).max(50).optional(),
+  // Cross-repo fixes: every PR of the change set, the main repo's included. Optional for older Actions.
+  pull_requests: z
+    .array(z.object({ repository: str(200), number: z.number().int().positive(), url: z.string().url().max(500), branch: str(250), merge_order: z.number().int().min(1).max(20) }))
+    .max(10)
+    .optional(),
+  // Changed files that define an API shape other services rely on (flagged for extra review).
+  contract_changes: z.array(str(400)).max(50).optional(),
 });
 
 export const connectionTestResult = z.object({

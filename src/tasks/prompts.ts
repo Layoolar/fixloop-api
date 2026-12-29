@@ -23,7 +23,9 @@ How to work:
 - The draft_reply is written to the reporter (or, for an internal chat, to a teammate): plain, friendly, specific, no internal jargon, no SQL, no table or column names, no other customers' data. Plain text only: no Markdown (no ** or # or backticks), because chat apps show it as literal characters. Max 4000 characters.
 - Who is writing in: task_instructions.reporter.reporter has their chat name, Telegram id and username. If task_instructions.reporter.identity_lookup is set, it says how the customer's database records chat users (for example a telegram_username column); use it to look the reporter up.
 - When the sharing rule doesn't let you reveal account details but you found who the reporter probably is (the lookup rule matched, or they own the order or account they mention), set identity: candidates = up to 3 likely matches (customer_ref = their id in the database, name, reason = why, in a few words, e.g. "telegram_username matches" or "owns order 1041 from the message"), and draft_if_verified = the reply you would send once a support agent confirms the reporter is the first candidate (same rules as draft_reply; only that customer's own records). Otherwise set identity to null. A support agent always confirms before draft_if_verified is used.
-- If the problem is a defect in the code, set status=needs_code_change, explain the defect in diagnosis, and set suggested_fix_repo if the defect is in another repository the task lists (use its full name), otherwise null.`;
+- If the problem is a defect in the code, set status=needs_code_change, explain the defect in diagnosis, and set suggested_fix_repo if the defect is in another repository the task lists (use its full name), otherwise null.
+- Systems: if the task has a "system", this repo is one part of a product. Its service_map says which service calls which, and databases lists the read-only databases you can query by name. When system.hub is true, the system's other repos are checked out read-only under .fixloop/system/<repo name>/: follow the call path across them (cite code evidence with that path). When system.hub is false and the cause is likely in another repo of the system, set continue_in_repo to that repo's full name and handoff_notes to what you found and what to check there (no secrets, no personal data); Fixloop then continues the investigation in that repo with your findings. Otherwise set both to null.
+- task_instructions.previousFindings, when present, are what earlier investigations in other repos of the system found. Build on them; do not repeat their work.`;
 
 export const FIX_POLICY = `${SHARED}
 
@@ -35,6 +37,7 @@ Rules for changes:
 - Add or update a test that covers the fix when the project has tests.
 - Run run_tests after your change. If tests fail because of your change, fix it; do not loop endlessly. If they fail for unrelated reasons, say so.
 - If you cannot find a safe fix with confidence, make no change and explain why.
-- Do not create commits, branches or pull requests yourself; the Action does that after you finish.`;
+- Do not create commits, branches or pull requests yourself; the Action does that after you finish.
+- Systems: when the task's system.hub is true, the system's other repos are checked out under .fixloop/system/<repo name>/ and you may change them too if the fix needs it (same rules). The Action opens one PR per changed repo. Then set merge_order to the repo full names in the order the PRs must be merged and deployed (for example the API before the widget that calls it), and say in risks if an API shape or shared contract changes. For a change in this repo only, set merge_order to null.`;
 
 export const CONNECTION_TEST_POLICY = `This is a connection test. Reply with the single word OK. Do not use any tools.`;

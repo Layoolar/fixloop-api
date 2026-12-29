@@ -31,6 +31,7 @@ const patchBody = z
     // Humans move issues to these; the working statuses are set by the system.
     status: z.enum(["open", "resolved", "closed"]).optional(),
     targetRepoId: z.string().max(100).nullable().optional(),
+    systemId: z.string().max(100).nullable().optional(),
   })
   .strict();
 
@@ -110,7 +111,7 @@ export function issueRoutes(deps: AppDeps): Router {
     if (!issue) throw notFound("Issue not found");
     const [messages, tasks, drafts] = await Promise.all([
       db.message.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { sentAt: "asc" }, take: 200 }),
-      db.task.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" }, include: { repository: { select: { fullName: true } } } }),
+      db.task.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" }, include: { repository: { select: { fullName: true } }, pullRequests: true } }),
       db.draftReply.findMany({ where: { issueId: issue.id, workspaceId: a.workspaceId }, orderBy: { createdAt: "desc" } }),
     ]);
     const reporter = await reporterContext(db, issue);
@@ -137,6 +138,7 @@ export function issueRoutes(deps: AppDeps): Router {
         triageStatus: issue.triageStatus,
         suggestedRepoId: issue.suggestedRepoId,
         targetRepoId: issue.targetRepoId,
+        systemId: issue.systemId,
         createdAt: issue.createdAt,
         updatedAt: issue.updatedAt,
       },
@@ -169,9 +171,13 @@ export function issueRoutes(deps: AppDeps): Router {
       const repo = await db.repository.findFirst({ where: { id: body.targetRepoId, workspaceId: a.workspaceId } });
       if (!repo) throw badRequest("Unknown repository");
     }
+    if (body.systemId) {
+      const system = await db.system.findFirst({ where: { id: body.systemId, workspaceId: a.workspaceId } });
+      if (!system) throw badRequest("Unknown system");
+    }
     const updated = await db.issue.update({ where: { id: issue.id }, data: body });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "issue.updated", targetType: "issue", targetId: issue.id, metadata: body });
-    res.json({ issue: { id: updated.id, status: updated.status, targetRepoId: updated.targetRepoId } });
+    res.json({ issue: { id: updated.id, status: updated.status, targetRepoId: updated.targetRepoId, systemId: updated.systemId } });
   });
 
   r.post("/:id/investigate", async (req, res) => {

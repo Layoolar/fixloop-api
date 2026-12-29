@@ -1,10 +1,11 @@
-import type { Task } from "@prisma/client";
+import type { Prisma, Task } from "@prisma/client";
 import type { Db } from "../db.js";
 import { HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import type { GitHubApi } from "../integrations/github/client.js";
 import type { TriageOutcome } from "../triage/service.js";
 import { ACTIVE_STATES, createTask, dispatchTask } from "./service.js";
+import { chainTarget, systemForIssue } from "../systems/service.js";
 
 type Actor = { type: "user"; id: string } | { type: "system" };
 
@@ -25,9 +26,15 @@ export async function startInvestigation(
   });
   if (active) return { task: active, created: false };
 
-  const home = await db.repository.findFirst({
-    where: { workspaceId: input.workspaceId, isInvestigationHome: true, enabled: true, installation: { status: "active" } },
-  });
+  const system = await systemForIssue(db, input.workspaceId, issue.systemId);
+  const hub = system?.hubRepoId
+    ? await db.repository.findFirst({ where: { id: system.hubRepoId, workspaceId: input.workspaceId, enabled: true, installation: { status: "active" } } })
+    : null;
+  const home =
+    hub ??
+    (await db.repository.findFirst({
+      where: { workspaceId: input.workspaceId, isInvestigationHome: true, enabled: true, installation: { status: "active" } },
+    }));
   if (!home) {
     throw new HttpError(409, "no_investigation_home", "Pick an investigation-home repository in Setup first");
   }
@@ -50,6 +57,50 @@ export async function startInvestigation(
   });
   if (created) return { task: await dispatchTask(db, github, task.id, input.actor), created };
   return { task, created };
+}
+
+/**
+ * After an investigation finished: without hub access, a hop that points at another repo of the
+ * system starts a follow-up investigation there with the findings so far. Never throws.
+ */
+export async function continueInvestigation(db: Db, github: GitHubApi, taskId: string): Promise<Task | null> {
+  try {
+    const task = await db.task.findUnique({ where: { id: taskId } });
+    if (!task || task.state !== "completed" || !task.issueId) return null;
+    const result = (task.result ?? {}) as Record<string, unknown>;
+    const next = await chainTarget(db, task, result);
+    if (!next) return null;
+    const prior = task.instructions as Record<string, unknown>;
+    const previous = Array.isArray(prior.previousFindings) ? (prior.previousFindings as unknown[]) : [];
+    const { task: follow, created } = await createTask(db, {
+      workspaceId: task.workspaceId,
+      repositoryId: next.id,
+      type: "investigate",
+      issueId: task.issueId,
+      parentTaskId: task.id,
+      idempotencyKey: `${task.issueId}:investigate:${next.id}:chain-${task.id}`,
+      instructions: {
+        ...prior,
+        // What earlier repos found, oldest first. Data from the customer's own runners.
+        previousFindings: [
+          ...previous,
+          {
+            repository: (await db.repository.findUnique({ where: { id: task.repositoryId } }))?.fullName ?? null,
+            diagnosis: typeof result.diagnosis === "string" ? result.diagnosis : null,
+            facts: Array.isArray(result.facts) ? result.facts : [],
+            handoffNotes: typeof result.handoff_notes === "string" ? result.handoff_notes : null,
+          },
+        ],
+      } as Prisma.InputJsonObject,
+      actor: { type: "system" },
+    });
+    if (!created) return follow;
+    await db.issue.updateMany({ where: { id: task.issueId, status: { in: ["open", "awaiting_approval"] } }, data: { status: "investigating" } });
+    return await dispatchTask(db, github, follow.id, { type: "system" });
+  } catch (err) {
+    logger.warn({ taskId, err: { message: (err as Error).message } }, "chained investigation failed to start");
+    return null;
+  }
 }
 
 /** Triage callback: start an investigation when triage asks for one and the workspace allows it. */

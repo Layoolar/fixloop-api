@@ -64,7 +64,7 @@ interface PullRequestPayload {
   action?: string;
   number?: number;
   pull_request?: { number?: number; merged?: boolean; state?: string; head?: { ref?: string } };
-  repository?: { id?: number };
+  repository?: { id?: number; full_name?: string };
 }
 
 /** pull_request webhook: keeps prStatus of Fixloop PRs current. Other PRs are ignored. */
@@ -74,6 +74,14 @@ export async function handlePullRequest(db: Db, payload: PullRequestPayload, ins
   const number = pr?.number ?? payload.number;
   if (!pr || !repoId || !number || !["opened", "reopened", "closed"].includes(payload.action ?? "")) return "ignored";
   const status = payload.action === "closed" ? (pr.merged ? "merged" : "closed") : "open";
+
+  // PRs of a change set (any repo of the fix, including other repos of the system).
+  if (payload.repository?.full_name) {
+    const rows = await db.taskPullRequest.findMany({
+      where: { repository: payload.repository.full_name, number, status: { not: "merged" }, task: { repository: { installationRef } } },
+    });
+    for (const row of rows) await db.taskPullRequest.update({ where: { id: row.id }, data: { status } });
+  }
 
   const task = await db.task.findFirst({
     where: { type: "fix", prNumber: number, repository: { githubRepoId: BigInt(repoId), installationRef } },

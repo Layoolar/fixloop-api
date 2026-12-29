@@ -1,13 +1,35 @@
 // The customer workflow file (copy of fixloop-actions/templates/fixloop.yml), filled in with this
 // server's API URL and the pinned Action ref, for the Setup page's copy button.
 
-export function renderWorkflow(apiUrl: string, actionRef: string): string {
+const APP_TOKEN_ACTION = "actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0";
+
+/** Hub access: a short-lived token for the system's other repos, from the customer's own GitHub App. */
+function hubStep(write: boolean): string {
+  return `      - id: hub
+        if: \${{ vars.FIXLOOP_APP_CLIENT_ID != '' }}
+        uses: ${APP_TOKEN_ACTION}
+        with:
+          client-id: \${{ vars.FIXLOOP_APP_CLIENT_ID }}
+          private-key: \${{ secrets.FIXLOOP_APP_PRIVATE_KEY }}
+          owner: \${{ github.repository_owner }}
+          permission-contents: ${write ? "write" : "read"}
+${write ? "          permission-pull-requests: write\n" : ""}`;
+}
+
+export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databases?: string[] } = {}): string {
+  // Named databases of a system: one read-only secret each, FIXLOOP_DB_<NAME>.
+  const dbLines = (opts.databases ?? []).map((n) => `            ${n}=\${{ secrets.FIXLOOP_DB_${n.toUpperCase()} }}`).join("\n");
+  const databases = dbLines ? `\n          databases: |\n${dbLines}` : "";
   return `# Fixloop workflow. Save as .github/workflows/fixloop.yml on your default branch.
 # Secrets (Settings -> Secrets and variables -> Actions):
 #   Claude, one of (if both are set, the subscription token is used):
 #     CLAUDE_CODE_OAUTH_TOKEN  your Claude subscription (Pro, Max, Team, Enterprise): run \`claude setup-token\`
 #     ANTHROPIC_API_KEY        an Anthropic API key (an organization secret works for every repo)
 #   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
+#   FIXLOOP_DB_<NAME>      more read-only databases of a system (see "databases" below)
+#   Reading a system's other repos (hub mode), one of:
+#     variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY   your own GitHub App (\`npx fixloop hub-app\`)
+#     secret FIXLOOP_HUB_TOKEN                                         a fine-grained read-only token (\`npx fixloop hub-token\`)
 name: Fixloop
 run-name: Fixloop \${{ inputs.mode }} \${{ inputs.task_id }}
 on:
@@ -45,7 +67,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: ${actionRef}
+${hubStep(false)}      - uses: ${actionRef}
         with:
           task-id: \${{ inputs.task_id }}
           attempt: \${{ inputs.attempt }}
@@ -54,6 +76,7 @@ jobs:
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           database-url: \${{ secrets.FIXLOOP_DATABASE_URL }}
+          hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}${databases}
 
   fix:
     if: inputs.mode == 'fix'
@@ -68,7 +91,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - uses: ${actionRef}
+${hubStep(true)}      - uses: ${actionRef}
         with:
           task-id: \${{ inputs.task_id }}
           attempt: \${{ inputs.attempt }}
@@ -77,5 +100,6 @@ jobs:
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           github-token: \${{ github.token }}
+          hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}
 `;
 }

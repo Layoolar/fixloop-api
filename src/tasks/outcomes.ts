@@ -1,6 +1,7 @@
 import type { Db } from "../db.js";
 import { audit } from "../lib/audit.js";
 import { releaseIssue } from "./service.js";
+import { chainTarget } from "../systems/service.js";
 
 /**
  * What a completed task means for the rest of the product (Plan §5.2 step 6, §5.3 step 5).
@@ -18,6 +19,8 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
   if (!task.issueId) return;
 
   if (task.type === "investigate") {
+    // Handing over to another repo of the system: the follow-up writes the draft.
+    if (await chainTarget(db, task, result)) return;
     const body = typeof result.draft_reply === "string" ? result.draft_reply.trim() : "";
     if (!body) {
       await releaseIssue(db, task.issueId);
@@ -59,7 +62,8 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
   }
 
   if (task.type === "fix") {
-    if (task.prNumber) {
+    const changeSet = Array.isArray(result.pull_requests) ? result.pull_requests.length : 0;
+    if (task.prNumber || changeSet) {
       await db.issue.updateMany({ where: { id: task.issueId, status: { in: ["fix_in_progress", "open", "investigating"] } }, data: { status: "pr_opened" } });
     } else {
       await releaseIssue(db, task.issueId);
