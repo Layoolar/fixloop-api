@@ -68,6 +68,7 @@ model Workspace {
   slack         SlackIntegration[]
   helpdesks     HelpdeskConnection[]
   trackers      TrackerConnection[]
+  whatsapp      WhatsAppIntegration?
 }
 
 enum DeploySignal {
@@ -333,35 +334,40 @@ enum ChatAudience {
 }
 
 model Conversation {
-  id                 String               @id @default(cuid())
-  workspaceId        String
-  /// telegram, slack, or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
-  source             String               @default("telegram")
-  /// Exactly one of the three channel links is set.
-  integrationId      String?
-  slackIntegrationId String?
-  helpdeskId         String?
-  externalChatId     String
-  chatType           ChatType             @default(private)
-  title              String?
-  audience           ChatAudience         @default(customer)
-  clientId           String?
-  endUserRef         String?
-  endUserName        String?
-  lastMessageAt      DateTime             @default(now())
-  createdAt          DateTime             @default(now())
-  workspace          Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  integration        TelegramIntegration? @relation(fields: [integrationId], references: [id], onDelete: Cascade)
-  slack              SlackIntegration?    @relation(fields: [slackIntegrationId], references: [id], onDelete: Cascade)
-  helpdesk           HelpdeskConnection?  @relation(fields: [helpdeskId], references: [id], onDelete: Cascade)
-  client             Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  messages           Message[]
-  issues             Issue[]
-  teamAlerts         TeamAlert[]
+  id                    String               @id @default(cuid())
+  workspaceId           String
+  /// telegram, slack, whatsapp, or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
+  source                String               @default("telegram")
+  /// Exactly one of the channel links is set.
+  integrationId         String?
+  slackIntegrationId    String?
+  helpdeskId            String?
+  whatsappIntegrationId String?
+  externalChatId        String
+  chatType              ChatType             @default(private)
+  title                 String?
+  audience              ChatAudience         @default(customer)
+  clientId              String?
+  endUserRef            String?
+  endUserName           String?
+  lastMessageAt         DateTime             @default(now())
+  /// The end user's latest message. WhatsApp only allows free-form replies within 24 hours of it.
+  lastInboundAt         DateTime?
+  createdAt             DateTime             @default(now())
+  workspace             Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integration           TelegramIntegration? @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  slack                 SlackIntegration?    @relation(fields: [slackIntegrationId], references: [id], onDelete: Cascade)
+  helpdesk              HelpdeskConnection?  @relation(fields: [helpdeskId], references: [id], onDelete: Cascade)
+  whatsapp              WhatsAppIntegration? @relation(fields: [whatsappIntegrationId], references: [id], onDelete: Cascade)
+  client                Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  messages              Message[]
+  issues                Issue[]
+  teamAlerts            TeamAlert[]
 
   @@unique([integrationId, externalChatId])
   @@unique([slackIntegrationId, externalChatId])
   @@unique([helpdeskId, externalChatId])
+  @@unique([whatsappIntegrationId, externalChatId])
   @@index([workspaceId])
 }
 
@@ -912,4 +918,39 @@ model TrackerConnection {
   workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, kind])
+}
+
+enum WhatsAppKind {
+  /// Fixloop's own number, shared by every workspace (Roadmap §1).
+  shared
+}
+
+/// WhatsApp for a workspace. Shared: customers reach it through Fixloop's number with the
+/// workspace's support link (wa.me with the start code).
+model WhatsAppIntegration {
+  id            String            @id @default(cuid())
+  workspaceId   String            @unique
+  kind          WhatsAppKind      @default(shared)
+  /// In the support link's prefilled text; the latest link a person used decides the workspace.
+  startCode     String            @unique
+  /// Only listen: one acknowledgement, and the team replies from another channel.
+  listenOnly    Boolean           @default(false)
+  status        IntegrationStatus @default(active)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  routes        WhatsAppRoute[]
+}
+
+/// Which workspace a WhatsApp user is talking to on the shared number.
+model WhatsAppRoute {
+  /// The user's WhatsApp id (their phone number, digits only).
+  waId          String              @id
+  integrationId String
+  workspaceId   String
+  updatedAt     DateTime            @updatedAt
+  integration   WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId])
 }

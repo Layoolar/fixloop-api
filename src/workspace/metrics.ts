@@ -67,7 +67,7 @@ export function summaryText(name: string, m: Awaited<ReturnType<typeof workspace
 }
 
 /** Once a week per workspace (a new workspace waits a week). Returns how many were sent. */
-export async function sendWeeklySummaries(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">, now = new Date()): Promise<number> {
+export async function sendWeeklySummaries(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">, now = new Date()): Promise<number> {
   const weekAgo = new Date(now.getTime() - 7 * 86_400_000);
   const due = await deps.db.workspace.findMany({
     where: { weeklySummary: true, OR: [{ lastWeeklySummaryAt: null }, { lastWeeklySummaryAt: { lte: weekAgo } }] },
@@ -88,7 +88,7 @@ export async function sendWeeklySummaries(deps: Pick<AppDeps, "db" | "telegram" 
 }
 
 /** Client issues with no human reply after the workspace's SLA: one alert each to the team group. */
-export async function alertLateReplies(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">, now = new Date()): Promise<number> {
+export async function alertLateReplies(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">, now = new Date()): Promise<number> {
   const candidates = await deps.db.issue.findMany({
     where: {
       status: { in: ["open", "investigating", "awaiting_approval"] },
@@ -122,7 +122,7 @@ export async function alertLateReplies(deps: Pick<AppDeps, "db" | "telegram" | "
 }
 
 /** The once-a-minute checks besides task expiry. Never throws. */
-export async function runPeriodicChecks(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">): Promise<void> {
+export async function runPeriodicChecks(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">): Promise<void> {
   try {
     const late = await alertLateReplies(deps);
     if (late) logger.info({ late }, "late reply alerts sent");

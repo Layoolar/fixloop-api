@@ -30,7 +30,8 @@ export type IngestResult =
 export type ChannelRef =
   | { kind: "telegram"; integrationId: string }
   | { kind: "slack"; slackIntegrationId: string }
-  | { kind: "helpdesk"; helpdeskId: string; source: "zendesk" | "intercom" | "freshdesk" | "hubspot" };
+  | { kind: "helpdesk"; helpdeskId: string; source: "zendesk" | "intercom" | "freshdesk" | "hubspot" }
+  | { kind: "whatsapp"; whatsappIntegrationId: string };
 
 export interface InboundMessage {
   workspaceId: string;
@@ -59,12 +60,14 @@ const sourceOf = (c: ChannelRef) => (c.kind === "helpdesk" ? c.source : c.kind);
 function conversationKey(c: ChannelRef, chatId: string): Prisma.ConversationWhereUniqueInput {
   if (c.kind === "telegram") return { integrationId_externalChatId: { integrationId: c.integrationId, externalChatId: chatId } };
   if (c.kind === "slack") return { slackIntegrationId_externalChatId: { slackIntegrationId: c.slackIntegrationId, externalChatId: chatId } };
+  if (c.kind === "whatsapp") return { whatsappIntegrationId_externalChatId: { whatsappIntegrationId: c.whatsappIntegrationId, externalChatId: chatId } };
   return { helpdeskId_externalChatId: { helpdeskId: c.helpdeskId, externalChatId: chatId } };
 }
 
 function channelLink(c: ChannelRef) {
   if (c.kind === "telegram") return { integrationId: c.integrationId };
   if (c.kind === "slack") return { slackIntegrationId: c.slackIntegrationId };
+  if (c.kind === "whatsapp") return { whatsappIntegrationId: c.whatsappIntegrationId };
   return { helpdeskId: c.helpdeskId };
 }
 
@@ -102,9 +105,11 @@ async function store(db: Db, m: InboundMessage): Promise<IngestResult> {
         endUserRef: isGroup ? null : senderRef,
         endUserName: isGroup ? null : senderName,
         lastMessageAt: sentAt,
+        lastInboundAt: sentAt,
       },
       update: {
         lastMessageAt: sentAt,
+        lastInboundAt: sentAt,
         ...(isGroup ? { chatType: "group" as const, ...(m.title ? { title: m.title } : {}) } : senderName ? { endUserName: senderName } : {}),
       },
     });

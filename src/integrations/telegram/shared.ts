@@ -248,7 +248,7 @@ export async function moveChat(db: Db, fromChatId: string, toChatId: string, int
 export type SharedResult = { status: "linked" | "started" | "unlinked" | "moved" | "callback" | "edited" } | { status: "ignored"; reason: string } | IngestResult;
 
 /** Handles one update sent to the shared bot. */
-export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config" | "onInboundMessage">, update: TelegramUpdate): Promise<SharedResult> {
+export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config" | "onInboundMessage">, update: TelegramUpdate): Promise<SharedResult> {
   const { db, telegram, config } = deps;
   const token = config.TELEGRAM_SHARED_BOT_TOKEN;
   const say = (chatId: string, text: string, replyTo?: number) =>

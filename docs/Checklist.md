@@ -354,6 +354,8 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [x] Private databases: self-hosted runner guide + workflow option (`FIXLOOP_RUNS_ON`, `npx fixloop runner`, docs page "Private databases")
 - [x] Private databases: a small connector container the customer runs. *`connector/` in fixloop-actions; the Action uses it when the database URL is `https://fixloop:<token>@host`; it checks the SQL again, runs it read-only, masks columns, rate-limits and logs queries; requests can only narrow its limits.*
 - [ ] Live tests with real keys (Slack, helpdesks, logs, trackers): the founder adds the keys
-- [ ] WhatsApp, email, Discord (later)
+- [x] WhatsApp on Fixloop's own number (Meta Cloud API): support link per workspace, issues from one-to-one chats, 24-hour reply window, listen-only mode. *Built and tested with a fake Meta; live test with the test number next. See Roadmap.md.*
+- [ ] WhatsApp: bring your own number (Roadmap §2)
+- [ ] Email, Discord (later)
 - [ ] On-call alerts; assignment, SLAs and priorities (later)
 - [ ] MySQL, then MongoDB (later)

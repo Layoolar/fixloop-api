@@ -18,7 +18,7 @@ import { botToken } from "./shared.js";
 // - only teammates who linked their Telegram account to a Fixloop login can press the buttons;
 // - an instant "we got this" acknowledgement in customer chats, which can be turned off.
 
-type Deps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">;
+type Deps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">;
 type Integration = Pick<TelegramIntegration, "id" | "kind" | "botTokenEnc" | "workspaceId">;
 type Message = NonNullable<TelegramUpdate["message"]>;
 type CallbackQuery = NonNullable<TelegramUpdate["callback_query"]>;
@@ -163,8 +163,10 @@ export async function alertNewIssue(deps: Deps, issueId: string): Promise<void> 
 }
 
 async function draftCard(deps: Deps, draftId: string) {
-  const draft = await deps.db.draftReply.findUnique({ where: { id: draftId } });
+  const draft = await deps.db.draftReply.findUnique({ where: { id: draftId }, include: { issue: { select: { conversation: { select: { whatsapp: { select: { listenOnly: true } } } } } } } });
   if (!draft) return null;
+  // WhatsApp listen-only: the team replies from its usual channel, so no send button.
+  const listenOnly = !!draft.issue.conversation.whatsapp?.listenOnly;
   const ctx = await issueContext(deps.db, draft.issueId);
   if (!ctx) return null;
   const link = issueUrl(deps, draft.issueId);
@@ -176,14 +178,17 @@ async function draftCard(deps: Deps, draftId: string) {
     (draft.kind === "fixed_notice" ? `"It's fixed" message for ${ctx.from}${summary}\n\n` : `Draft reply for ${ctx.from}${summary}\n\n`) +
     `They said: "${cut(ctx.lastText, QUOTE_MAX)}"\n\n` +
     `Reply:\n${cut(draft.body, CARD_BODY_MAX)}${unconfirmed}` +
+    (listenOnly ? "\n\nWhatsApp listen-only: send this from your usual channel." : "") +
     (link.startsWith("https://") ? "" : `\n\n${link}`);
-  const buttons: InlineButton[][] = [
-    [{ text: "Approve and send", callbackData: `fx:a:${draft.id}` }],
-    [
-      { text: "Edit", callbackData: `fx:e:${draft.id}` },
-      { text: "Discard", callbackData: `fx:d:${draft.id}` },
-    ],
-  ];
+  const buttons: InlineButton[][] = listenOnly
+    ? [[{ text: "Discard", callbackData: `fx:d:${draft.id}` }]]
+    : [
+        [{ text: "Approve and send", callbackData: `fx:a:${draft.id}` }],
+        [
+          { text: "Edit", callbackData: `fx:e:${draft.id}` },
+          { text: "Discard", callbackData: `fx:d:${draft.id}` },
+        ],
+      ];
   const open = openButton(deps, draft.issueId);
   if (open.length) buttons.push(open);
   return { draft, text, buttons };

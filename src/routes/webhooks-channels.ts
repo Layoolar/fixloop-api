@@ -7,8 +7,12 @@ import { verifySlackSignature } from "../integrations/slack/client.js";
 import { eventEnvelope, handleSlackInteraction, ingestSlackEvent } from "../integrations/slack/service.js";
 import { ingestTicketSafe, webhookAuthentic, webhookTicketId } from "../integrations/helpdesk/service.js";
 import { afterIngest } from "../integrations/telegram/team.js";
+import { verifyWhatsAppSignature } from "../integrations/whatsapp/client.js";
+import { handleWhatsAppWebhook } from "../integrations/whatsapp/service.js";
+import { safeEqual } from "../lib/crypto.js";
+import { whatsappEnabled } from "../config.js";
 
-/** Slack events and button presses, and helpdesk ticket webhooks. */
+/** Slack events and button presses, helpdesk ticket webhooks, and WhatsApp messages. */
 export function channelWebhookRoutes(deps: AppDeps): Router {
   const r = Router();
   const { db } = deps;
@@ -67,6 +71,28 @@ export function channelWebhookRoutes(deps: AppDeps): Router {
     }
     const results = await ingestTicketSafe(deps, conn, ticketId);
     for (const result of results) await afterIngest(deps, result);
+    res.json({ ok: true, stored: results.filter((x) => x.status === "stored").length });
+  });
+
+  // Fixloop's own WhatsApp number. Meta checks the URL once with the verify token (GET), then
+  // signs every delivery with the app secret (POST).
+  r.get("/whatsapp", (req, res) => {
+    const { config } = deps;
+    const token = typeof req.query["hub.verify_token"] === "string" ? req.query["hub.verify_token"] : "";
+    const challenge = typeof req.query["hub.challenge"] === "string" ? req.query["hub.challenge"] : "";
+    if (!whatsappEnabled(config) || req.query["hub.mode"] !== "subscribe" || !token || !safeEqual(token, config.WHATSAPP_VERIFY_TOKEN)) {
+      res.status(403).json({ ok: false });
+      return;
+    }
+    res.type("text/plain").send(challenge.slice(0, 200));
+  });
+
+  r.post("/whatsapp", async (req, res) => {
+    const { config } = deps;
+    if (!whatsappEnabled(config)) throw notFound();
+    if (!verifyWhatsAppSignature(config.WHATSAPP_APP_SECRET, req.rawBody, req.get("x-hub-signature-256"))) throw unauthorized("Bad signature");
+    const results = await handleWhatsAppWebhook(deps, req.body);
+    // Always 200 once verified: Meta retries anything else, and duplicates are dropped anyway.
     res.json({ ok: true, stored: results.filter((x) => x.status === "stored").length });
   });
 

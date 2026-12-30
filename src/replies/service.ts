@@ -46,7 +46,7 @@ export async function discardDraft(db: Db, workspaceId: string, draftId: string,
   return db.draftReply.findUniqueOrThrow({ where: { id: draft.id } });
 }
 
-type SendDeps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">;
+type SendDeps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">;
 
 /** What a helpdesk gets as a private note: the findings, then the suggested reply to send. */
 export async function helpdeskNote(deps: Pick<AppDeps, "db" | "config">, draft: DraftReply): Promise<string> {
@@ -82,6 +82,9 @@ export async function approveAndSend(deps: SendDeps, workspaceId: string, draftI
   const conversation = issue.conversation;
   if (!channelActive(conversation)) {
     throw new HttpError(409, "integration_inactive", `The ${channelName(conversation)} for this conversation is disconnected`);
+  }
+  if (conversation.whatsapp?.listenOnly) {
+    throw new HttpError(409, "listen_only", "This WhatsApp line only listens: reply to the customer from your usual channel");
   }
   const note = isHelpdesk(conversation);
   const actor = userId ? { actorType: "user" as const, actorId: userId } : { actorType: "system" as const };

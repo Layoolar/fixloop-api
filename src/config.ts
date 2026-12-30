@@ -33,6 +33,11 @@ const schema = z.object({
   TRIAGE_MODEL: z.string().min(1).default("claude-haiku-5-5"),
   // Optional: Fixloop's shared Telegram bot. Customers add it instead of creating their own.
   TELEGRAM_SHARED_BOT_TOKEN: z.string().default("").transform((s) => s.trim()),
+  // Optional: Fixloop's own WhatsApp number on Meta's Cloud API (Roadmap §1). All four, or none.
+  WHATSAPP_ACCESS_TOKEN: z.string().default("").transform((s) => s.trim()),
+  WHATSAPP_APP_SECRET: z.string().default("").transform((s) => s.trim()),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().default("").transform((s) => s.trim()).pipe(z.string().regex(/^\d*$/, "must be the numeric phone number ID")),
+  WHATSAPP_VERIFY_TOKEN: z.string().default("").transform((s) => s.trim()),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
   GITHUB_APP_PRIVATE_KEY: z.string().default("").transform(normalizePem),
@@ -65,8 +70,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (cfg.NODE_ENV === "production" && !cfg.GITHUB_APP_PRIVATE_KEY.includes("BEGIN")) {
     throw new Error("Invalid configuration:\n  - GITHUB_APP_PRIVATE_KEY: required in production (PEM or base64 PEM)");
   }
+  const wa = [cfg.WHATSAPP_ACCESS_TOKEN, cfg.WHATSAPP_APP_SECRET, cfg.WHATSAPP_PHONE_NUMBER_ID, cfg.WHATSAPP_VERIFY_TOKEN].filter(Boolean).length;
+  if (wa !== 0 && wa !== 4) {
+    throw new Error("Invalid configuration:\n  - WHATSAPP_*: set all four (ACCESS_TOKEN, APP_SECRET, PHONE_NUMBER_ID, VERIFY_TOKEN) or none");
+  }
   return cfg;
 }
+
+/** Fixloop's own WhatsApp number is set up on this server. */
+export const whatsappEnabled = (c: Pick<Config, "WHATSAPP_ACCESS_TOKEN">) => c.WHATSAPP_ACCESS_TOKEN !== "";
 
 let cached: Config | undefined;
 export function getConfig(): Config {

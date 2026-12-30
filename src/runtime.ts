@@ -4,6 +4,7 @@ import type { AppDeps } from "./deps.js";
 import { createTelegramClient } from "./integrations/telegram/client.js";
 import { createSlackClient } from "./integrations/slack/client.js";
 import { createHelpdeskClient } from "./integrations/helpdesk/client.js";
+import { createWhatsAppClient } from "./integrations/whatsapp/client.js";
 import { createTrackerClient } from "./integrations/trackers/client.js";
 import { createGitHubClient } from "./integrations/github/client.js";
 import { BackgroundQueue } from "./jobs/queue.js";
@@ -34,6 +35,7 @@ export function buildDeps(config: Config): AppDeps {
     telegram: createTelegramClient(),
     slack: createSlackClient(),
     helpdesk: createHelpdeskClient(),
+    whatsapp: createWhatsAppClient(),
     trackers: createTrackerClient(),
     github,
     oidc: createOidcVerifier({ audience: config.OIDC_AUDIENCE }),

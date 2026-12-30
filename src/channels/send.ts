@@ -1,35 +1,43 @@
-import type { Conversation, HelpdeskConnection, SlackIntegration, TelegramIntegration } from "@prisma/client";
+import type { Conversation, HelpdeskConnection, SlackIntegration, TelegramIntegration, WhatsAppIntegration } from "@prisma/client";
 import type { AppDeps } from "../deps.js";
 import { decrypt } from "../lib/crypto.js";
 import { HELPDESK_LABEL, HelpdeskError, type HelpdeskConn, type HelpdeskCreds } from "../integrations/helpdesk/client.js";
 import { SlackError } from "../integrations/slack/client.js";
 import { TelegramError, type InlineButton } from "../integrations/telegram/client.js";
 import { botToken } from "../integrations/telegram/shared.js";
+import { WhatsAppError } from "../integrations/whatsapp/client.js";
 
 // One way to talk to any conversation: Telegram chats, Slack channels and DMs, and helpdesk
-// tickets (where "sending" posts a private note for the team, never a reply to the customer).
+// tickets (where "sending" posts a private note for the team, never a reply to the customer),
+// and WhatsApp chats on Fixloop's own number (free-form replies only within 24 hours).
 
-export const CHANNEL_INCLUDE = { integration: true, slack: true, helpdesk: true } as const;
+export const CHANNEL_INCLUDE = { integration: true, slack: true, helpdesk: true, whatsapp: true } as const;
 
 export type ChannelConversation = Conversation & {
   integration: TelegramIntegration | null;
   slack: SlackIntegration | null;
   helpdesk: HelpdeskConnection | null;
+  whatsapp: WhatsAppIntegration | null;
 };
 
-type Deps = Pick<AppDeps, "telegram" | "slack" | "helpdesk">;
+type Deps = Pick<AppDeps, "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">;
+
+/** WhatsApp allows free-form messages only within 24 hours of the customer's last message. */
+export const WHATSAPP_WINDOW_MS = 24 * 60 * 60 * 1000;
+export const whatsappWindowOpen = (c: Pick<Conversation, "lastInboundAt">, now = Date.now()) => !!c.lastInboundAt && now - c.lastInboundAt.getTime() < WHATSAPP_WINDOW_MS;
 
 /** A send failed in a way that is safe to show (no tokens, no URLs). */
 export class ChannelError extends Error {}
 
 export function channelActive(c: ChannelConversation): boolean {
-  return (c.integration ?? c.slack ?? c.helpdesk)?.status === "active";
+  return (c.integration ?? c.slack ?? c.helpdesk ?? c.whatsapp)?.status === "active";
 }
 
 export function channelName(c: ChannelConversation): string {
   if (c.integration) return "Telegram bot";
   if (c.slack) return "Slack app";
   if (c.helpdesk) return HELPDESK_LABEL[c.helpdesk.kind];
+  if (c.whatsapp) return "WhatsApp";
   return "channel";
 }
 
@@ -73,18 +81,31 @@ export async function sendText(deps: Deps, c: ChannelConversation, opts: { text:
       });
       return { messageId: sent.ts };
     }
+    if (c.whatsapp) {
+      if (!deps.config.WHATSAPP_ACCESS_TOKEN) throw new ChannelError("WhatsApp isn't set up on this server");
+      if (!whatsappWindowOpen(c)) {
+        throw new ChannelError("WhatsApp only allows replies within 24 hours of the customer's last message. Ask them to write again, or reply from another channel.");
+      }
+      const sent = await deps.whatsapp.sendText(deps.config.WHATSAPP_ACCESS_TOKEN, deps.config.WHATSAPP_PHONE_NUMBER_ID, {
+        to: c.externalChatId,
+        text: opts.text,
+        replyTo: opts.replyTo ?? undefined,
+      });
+      return { messageId: sent.messageId };
+    }
     if (c.helpdesk) {
       const note = await deps.helpdesk.postNote(helpdeskConn(c.helpdesk), c.externalChatId, opts.text);
       return { messageId: `note:${note.noteId}` };
     }
   } catch (err) {
-    if (err instanceof TelegramError || err instanceof SlackError || err instanceof HelpdeskError) throw new ChannelError(err.message.slice(0, 300));
+    if (err instanceof ChannelError) throw err;
+    if (err instanceof TelegramError || err instanceof SlackError || err instanceof HelpdeskError || err instanceof WhatsAppError) throw new ChannelError(err.message.slice(0, 300));
     throw new ChannelError(`Could not reach the ${channelName(c)}`);
   }
   throw new ChannelError("This conversation has no channel");
 }
 
-/** Replaces a message the bot sent (team cards). Buttons are removed unless given again. */
+/** Replaces a message the bot sent (team cards). Buttons are removed unless given again. WhatsApp can't edit: no-op. */
 export async function editText(deps: Deps, c: ChannelConversation, messageId: string, text: string, buttons?: InlineButton[][]): Promise<void> {
   if (c.integration) {
     await deps.telegram.editMessageText(botToken(c.integration), { chatId: c.externalChatId, messageId: Number(messageId), text, buttons });

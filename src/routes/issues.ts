@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { WHATSAPP_WINDOW_MS } from "../channels/send.js";
 import { createTrackerTicket } from "../integrations/trackers/service.js";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
@@ -117,7 +118,7 @@ export function issueRoutes(deps: AppDeps): Router {
     const issue = await db.issue.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
       include: {
-        conversation: { include: { integration: { select: { botUsername: true, status: true } }, slack: { select: { teamName: true, status: true } }, helpdesk: { select: { kind: true, status: true } }, client: true } },
+        conversation: { include: { integration: { select: { botUsername: true, status: true } }, slack: { select: { teamName: true, status: true } }, helpdesk: { select: { kind: true, status: true } }, whatsapp: { select: { status: true, listenOnly: true } }, client: true } },
         duplicateOf: { select: { id: true, summary: true, status: true } },
         duplicates: { select: { id: true, summary: true, status: true, createdAt: true, conversation: { select: { title: true, endUserName: true, client: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } },
       },
@@ -178,9 +179,13 @@ export function issueRoutes(deps: AppDeps): Router {
         client: issue.conversation.client ? { id: issue.conversation.client.id, name: issue.conversation.client.name } : null,
         endUserName: issue.conversation.endUserName,
         bot: issue.conversation.integration?.botUsername ?? issue.conversation.slack?.teamName ?? null,
-        botActive: (issue.conversation.integration ?? issue.conversation.slack ?? issue.conversation.helpdesk)?.status === "active",
+        botActive: (issue.conversation.integration ?? issue.conversation.slack ?? issue.conversation.helpdesk ?? issue.conversation.whatsapp)?.status === "active",
         /** Helpdesk tickets: "Approve" posts a private note; the team replies from the helpdesk. */
         noteOnly: !!issue.conversation.helpdesk,
+        /** WhatsApp in listen-only mode: replies go out from another channel, not from Fixloop. */
+        listenOnly: !!issue.conversation.whatsapp?.listenOnly,
+        /** WhatsApp: free-form replies only within 24 hours of the customer's last message. */
+        replyWindowEndsAt: issue.conversation.whatsappIntegrationId && issue.conversation.lastInboundAt ? new Date(issue.conversation.lastInboundAt.getTime() + WHATSAPP_WINDOW_MS) : null,
         messages: messages.map((m) => ({ id: m.id, direction: m.direction, text: m.text, attachments: m.attachments, sentAt: m.sentAt, senderName: m.senderName, senderRef: m.senderRef })),
       },
       trust: { level: reporter.trust, client: reporter.client, customerRef: reporter.customer_ref, sharing: reporter.sharing },

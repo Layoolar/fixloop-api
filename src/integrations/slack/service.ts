@@ -13,7 +13,7 @@ import { syncDraftCards } from "../telegram/team.js";
 // manifest. Client channels (often shared with the client's Slack) work like Telegram client
 // groups; a team channel gets the same alerts with Approve / Edit / Discard buttons.
 
-type Deps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "config">;
+type Deps = Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">;
 
 export const SLACK_SCOPES = [
   "channels:history",

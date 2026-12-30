@@ -78,7 +78,7 @@ export async function handleWorkflowRun(db: Db, payload: WorkflowRunPayload, ins
  * Entry point for workflow_run, pull_request, deployment_status and release webhooks on a linked
  * installation. A fix whose PRs are all live gets "it's fixed" drafts, posted to the team group.
  */
-export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" | "telegram" | "slack" | "helpdesk" | "trackers" | "config">, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
+export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "trackers" | "config">, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
   const { db } = deps;
   let live: string[] = [];
   if (event === "workflow_run") await handleWorkflowRun(db, payload as WorkflowRunPayload, inst);

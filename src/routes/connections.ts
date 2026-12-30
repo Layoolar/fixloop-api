@@ -13,9 +13,11 @@ import { SLACK_SCOPES, slackManifest } from "../integrations/slack/service.js";
 import { HELPDESK_LABEL, HelpdeskError } from "../integrations/helpdesk/client.js";
 import { credsFor, helpdeskSetup } from "../integrations/helpdesk/service.js";
 import { TRACKER_LABEL, TrackerError } from "../integrations/trackers/client.js";
+import { enableWhatsApp, sharedNumber, supportLink } from "../integrations/whatsapp/service.js";
+import { whatsappEnabled } from "../config.js";
 
-// Step 8 channels and tools (Brainstorm §8): Slack, helpdesks, issue trackers. Secrets are
-// stored encrypted and never returned.
+// Step 8 channels and tools (Brainstorm §8): Slack, helpdesks, issue trackers, and WhatsApp on
+// Fixloop's own number (Roadmap §1). Secrets are stored encrypted and never returned.
 
 const slackBody = z.object({ botToken: z.string().trim().min(10).max(300), signingSecret: z.string().trim().min(10).max(200) }).strict();
 const channelBody = z.object({ audience: z.enum(["customer", "internal"]), clientId: z.string().max(64).nullable().optional() }).strict();
@@ -50,10 +52,11 @@ export function connectionRoutes(deps: AppDeps): Router {
 
   r.get("/", async (req, res) => {
     const a = auth(req);
-    const [slack, helpdesks, trackers] = await Promise.all([
+    const [slack, helpdesks, trackers, whatsapp] = await Promise.all([
       db.slackIntegration.findMany({ where: { workspaceId: a.workspaceId, status: { not: "removed" } }, orderBy: { createdAt: "asc" } }),
       db.helpdeskConnection.findMany({ where: { workspaceId: a.workspaceId, status: { not: "removed" } }, orderBy: { createdAt: "asc" } }),
       db.trackerConnection.findMany({ where: { workspaceId: a.workspaceId, status: { not: "removed" } }, orderBy: { createdAt: "asc" } }),
+      whatsappView(a.workspaceId),
     ]);
     res.json({
       slack: slack.map((s) => ({ id: s.id, teamId: s.teamId, teamName: s.teamName, status: s.status, createdAt: s.createdAt })),
@@ -71,7 +74,53 @@ export function connectionRoutes(deps: AppDeps): Router {
         createdAt: h.createdAt,
       })),
       trackers: trackers.map((t) => ({ id: t.id, kind: t.kind, label: TRACKER_LABEL[t.kind], settings: t.settings, status: t.status, createdAt: t.createdAt })),
+      whatsapp,
     });
+  });
+
+  // ---- WhatsApp (Fixloop's own number) ----
+
+  async function whatsappView(workspaceId: string) {
+    const available = whatsappEnabled(config);
+    const row = await db.whatsAppIntegration.findFirst({ where: { workspaceId, status: "active" }, include: { workspace: { select: { name: true } } } });
+    const number = available ? await sharedNumber(deps.whatsapp, config) : null;
+    return {
+      available,
+      number,
+      connected: row
+        ? { id: row.id, listenOnly: row.listenOnly, startCode: row.startCode, link: number ? supportLink(number, row.startCode, row.workspace.name) : null, createdAt: row.createdAt }
+        : null,
+    };
+  }
+
+  r.post("/whatsapp", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    if (!whatsappEnabled(config)) throw new HttpError(409, "whatsapp_unavailable", "WhatsApp isn't set up on this server");
+    await enableWhatsApp(db, a.workspaceId, a.userId);
+    res.status(201).json({ whatsapp: await whatsappView(a.workspaceId) });
+  });
+
+  r.patch("/whatsapp", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    const { listenOnly } = z.object({ listenOnly: z.boolean() }).strict().parse(req.body);
+    const row = await db.whatsAppIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
+    if (!row) throw notFound("WhatsApp is not turned on");
+    await db.whatsAppIntegration.update({ where: { id: row.id }, data: { listenOnly } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "whatsapp.updated", targetType: "whatsapp", targetId: row.id, metadata: { listenOnly } });
+    res.json({ whatsapp: await whatsappView(a.workspaceId) });
+  });
+
+  r.delete("/whatsapp", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    const row = await db.whatsAppIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
+    if (!row) throw notFound("WhatsApp is not turned on");
+    // People who used the link stop reaching this workspace; past conversations stay.
+    await db.$transaction([
+      db.whatsAppRoute.deleteMany({ where: { integrationId: row.id } }),
+      db.whatsAppIntegration.update({ where: { id: row.id }, data: { status: "removed" } }),
+    ]);
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "whatsapp.disconnected", targetType: "whatsapp", targetId: row.id });
+    res.status(204).end();
   });
 
   // ---- Slack ----

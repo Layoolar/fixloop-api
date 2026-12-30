@@ -8,7 +8,7 @@ import { safeEqual, sha256 } from "../../lib/crypto.js";
 import { logger } from "../../lib/logger.js";
 import { HELPDESK_LABEL, type HelpdeskCreds } from "./client.js";
 
-type Deps = Pick<AppDeps, "db" | "helpdesk">;
+type Deps = Pick<AppDeps, "db" | "helpdesk" | "whatsapp">;
 
 /** What the customer sets up in their helpdesk, shown once when they connect. */
 export function helpdeskSetup(kind: HelpdeskConnection["kind"], url: string): { steps: string[]; payload: string | null } {

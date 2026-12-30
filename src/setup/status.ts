@@ -22,13 +22,14 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
     db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.gitHubInstallation.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.repository.findMany({ where: { workspaceId }, orderBy: { fullName: "asc" } }),
-    // Slack or a helpdesk also counts as "where issues come in".
+    // Slack, a helpdesk or WhatsApp also counts as "where issues come in".
     Promise.all([
       db.slackIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { teamName: true } }),
       db.helpdeskConnection.findFirst({ where: { workspaceId, status: "active" }, select: { kind: true } }),
+      db.whatsAppIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { id: true } }),
     ]),
   ]);
-  const [slackActive, helpdeskActive] = otherChannels;
+  const [slackActive, helpdeskActive, whatsappActive] = otherChannels;
   const enabled = repos.filter((r) => r.enabled);
   const home = enabled.find((r) => r.isInvestigationHome);
   const steps: SetupStep[] = [];
@@ -38,8 +39,12 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
   steps.push(
     tgActive
       ? { key: "telegram", state: "done", detail: tgActive.kind === "shared" ? `Using the Fixloop bot @${tgActive.botUsername}` : `@${tgActive.botUsername} connected` }
-      : slackActive || helpdeskActive
-        ? { key: "telegram", state: "done", detail: slackActive ? `Slack connected${slackActive.teamName ? ` (${slackActive.teamName})` : ""}` : `${helpdeskActive!.kind} connected` }
+      : slackActive || helpdeskActive || whatsappActive
+        ? {
+            key: "telegram",
+            state: "done",
+            detail: slackActive ? `Slack connected${slackActive.teamName ? ` (${slackActive.teamName})` : ""}` : helpdeskActive ? `${helpdeskActive.kind} connected` : "WhatsApp turned on",
+          }
         : tgError
         ? { key: "telegram", state: "action_needed", detail: `@${tgError.botUsername} stopped working`, fix: "The bot token was revoked or changed. Disconnect it and connect again with the current token from @BotFather." }
         : { key: "telegram", state: "todo", detail: "No bot connected", fix: "Use the Fixloop bot, or create your own with @BotFather (/newbot) and paste its token." },

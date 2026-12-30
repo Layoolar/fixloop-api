@@ -1,3 +1,4 @@
+import { WhatsAppError, type WhatsAppApi } from "../src/integrations/whatsapp/client.js";
 import { SlackError, type SlackApi, type SlackChannel } from "../src/integrations/slack/client.js";
 import { HelpdeskError, type HelpdeskApi, type HelpdeskConn, type Ticket } from "../src/integrations/helpdesk/client.js";
 import { TrackerError, type TrackerApi } from "../src/integrations/trackers/client.js";
@@ -216,5 +217,36 @@ export class FakeTrackers implements TrackerApi {
   }
   async comment(_kind: "linear" | "jira", _c: unknown, _s: unknown, ref: string, body: string) {
     this.tickets.find((t) => t.ref === ref)?.comments.push(body);
+  }
+}
+
+export const WHATSAPP_ENV = {
+  WHATSAPP_ACCESS_TOKEN: "wa-test-token-0123456789",
+  WHATSAPP_APP_SECRET: "wa-app-secret-0123456789",
+  WHATSAPP_PHONE_NUMBER_ID: "100200300400",
+  WHATSAPP_VERIFY_TOKEN: "wa-verify-token-0123456789",
+};
+
+export class FakeWhatsApp implements WhatsAppApi {
+  sent: Array<{ to: string; text: string; replyTo?: string; messageId: string }> = [];
+  /** Set to make the next send fail. */
+  failNext: WhatsAppError | null = null;
+  private seq = 0;
+  async sendText(token: string, phoneNumberId: string, opts: { to: string; text: string; replyTo?: string }) {
+    if (token !== WHATSAPP_ENV.WHATSAPP_ACCESS_TOKEN || phoneNumberId !== WHATSAPP_ENV.WHATSAPP_PHONE_NUMBER_ID) throw new WhatsAppError("The WhatsApp access token is invalid or expired", 190);
+    if (this.failNext) {
+      const e = this.failNext;
+      this.failNext = null;
+      throw e;
+    }
+    const messageId = `wamid.OUT${++this.seq}`;
+    this.sent.push({ ...opts, messageId });
+    return { messageId };
+  }
+  async phoneInfo() {
+    return { displayPhoneNumber: "+1 555-641-3894", verifiedName: "Fixloop" };
+  }
+  to(waId: string) {
+    return this.sent.filter((s) => s.to === waId);
   }
 }
