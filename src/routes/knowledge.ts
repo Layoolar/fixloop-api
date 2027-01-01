@@ -4,9 +4,10 @@ import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
-import { badRequest, HttpError, notFound } from "../lib/errors.js";
+import { badRequest, conflict, HttpError, notFound } from "../lib/errors.js";
 import { CrawlError, realCrawlIo } from "../knowledge/crawl.js";
 import { FILE_MAX_BYTES, ImportError, importFile, startSiteImport } from "../knowledge/import.js";
+import { SHOP_SOURCE } from "../shops/sync.js";
 import { CATEGORIES } from "../triage/schema.js";
 import { SAVED_MINUTES, workspaceMetrics } from "../workspace/metrics.js";
 
@@ -24,6 +25,8 @@ const playbookBody = z
   })
   .strict();
 
+const FROM_SHOP = "This comes from your shop. Change it in WordPress and it updates here.";
+
 /** The team's own docs and playbooks, given to investigations (Brainstorm §6 "Better answers"). */
 export function knowledgeRoutes(deps: AppDeps): Router {
   const r = Router();
@@ -32,8 +35,13 @@ export function knowledgeRoutes(deps: AppDeps): Router {
 
   r.get("/articles", async (req, res) => {
     const a = auth(req);
-    const articles = await db.knowledgeArticle.findMany({ where: { workspaceId: a.workspaceId }, orderBy: { updatedAt: "desc" } });
-    res.json({ articles });
+    // A shop's products can be thousands; the page shows how many, not each one.
+    const products = { source: SHOP_SOURCE, sourceRef: { startsWith: "product:" } };
+    const [articles, shopProducts] = await Promise.all([
+      db.knowledgeArticle.findMany({ where: { workspaceId: a.workspaceId, NOT: products }, orderBy: { updatedAt: "desc" } }),
+      db.knowledgeArticle.count({ where: { workspaceId: a.workspaceId, ...products } }),
+    ]);
+    res.json({ articles, shopProducts });
   });
 
   r.post("/articles", async (req, res) => {
@@ -49,6 +57,7 @@ export function knowledgeRoutes(deps: AppDeps): Router {
     const body = articleBody.partial().strict().parse(req.body);
     const found = await db.knowledgeArticle.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!found) throw notFound("Article not found");
+    if (found.source === SHOP_SOURCE) throw conflict(FROM_SHOP, "from_shop");
     const article = await db.knowledgeArticle.update({ where: { id: found.id }, data: body });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "knowledge.updated", targetType: "knowledge", targetId: found.id });
     res.json({ article });
@@ -56,8 +65,10 @@ export function knowledgeRoutes(deps: AppDeps): Router {
 
   r.delete("/articles/:id", async (req, res) => {
     const a = requireCan(req, "knowledge");
-    const gone = await db.knowledgeArticle.deleteMany({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
-    if (!gone.count) throw notFound("Article not found");
+    const found = await db.knowledgeArticle.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!found) throw notFound("Article not found");
+    if (found.source === SHOP_SOURCE) throw conflict(FROM_SHOP, "from_shop");
+    await db.knowledgeArticle.delete({ where: { id: found.id } });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "knowledge.deleted", targetType: "knowledge", targetId: String(req.params.id) });
     res.json({ ok: true });
   });

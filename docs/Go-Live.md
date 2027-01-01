@@ -42,6 +42,7 @@ Short list. Details in [Deploy.md](Deploy.md).
 - Run the new database migrations (`npx prisma migrate deploy`) before starting the API
 - `api.chattaloop.com` and `chattaloop.com` must be live with HTTPS: the plugin has both addresses built in
 - Let the API server make outgoing HTTPS calls (it calls shops directly)
+- On each shop, WordPress background jobs (WP-Cron) must work, or products and pages don't sync
 
 ## Business
 - Real prices on the landing page (they're placeholders today)

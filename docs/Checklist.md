@@ -469,9 +469,9 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 30: Products and pages into Knowledge (§4.3)
 
-- [ ] Plugin sends products (name, price, stock status, short description, link) and chosen pages (shipping, returns, FAQ); resends on save or publish; removes deleted ones
-- [ ] API: stores them as Knowledge articles from the shop; a sync count on the done screen
-- [ ] Tests: sync, update and delete; other workspaces never see them
+- [x] Plugin sends products (name, price, stock status, short description, link) and chosen pages (shipping, returns, FAQ); resends on save or publish; removes deleted ones
+- [x] API: stores them as Knowledge articles from the shop; a sync count on the done screen
+- [x] Tests: sync, update and delete; other workspaces never see them
 
 ## Phase 31: Order lookups in answers (§4.4–4.5, §5)
 

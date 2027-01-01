@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import type { Db } from "../db.js";
 import { words } from "../issues/text.js";
+import { articleCandidates } from "../knowledge/pick.js";
 import { alertDraft } from "../integrations/telegram/team.js";
 import { audit } from "../lib/audit.js";
 import { logger } from "../lib/logger.js";
@@ -86,8 +87,8 @@ export function createAnthropicQuickAnswerClient(opts: { apiKey: string; model: 
 
 /** The workspace's own articles that share the most words with the question. Never another workspace's. */
 export async function pickArticles(db: Db, workspaceId: string, text: string): Promise<Array<{ title: string; body: string }>> {
-  const all = await db.knowledgeArticle.findMany({ where: { workspaceId }, orderBy: { updatedAt: "desc" }, take: 500, select: { title: true, body: true } });
   const mine = words(text);
+  const all = await articleCandidates(db, workspaceId, mine, 500);
   const scored = all
     .map((a) => {
       let s = 0;

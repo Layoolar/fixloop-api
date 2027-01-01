@@ -60,6 +60,17 @@ export async function resetDb(): Promise<void> {
   const rows = await db.$queryRaw<Array<{ tablename: string }>>`
     SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
   if (rows.length === 0) return;
+  // Most tables are empty, and TRUNCATE takes over half a second for all of them, so rows are deleted
+  // instead (workspaces and users take nearly everything with them). TRUNCATE only if any are left.
+  const filled = () => db.$queryRawUnsafe<Array<{ t: string }>>(rows.map((r) => `SELECT '${r.tablename}' AS t WHERE EXISTS (SELECT 1 FROM "public"."${r.tablename}")`).join(" UNION ALL "));
+  try {
+    await db.$executeRaw`DELETE FROM "Workspace"`;
+    await db.$executeRaw`DELETE FROM "User"`;
+    for (const { t } of await filled()) await db.$executeRawUnsafe(`DELETE FROM "public"."${t}"`);
+    if ((await filled()).length === 0) return;
+  } catch {
+    // A row another table still needs: TRUNCATE below clears everything.
+  }
   const list = rows.map((r) => `"public"."${r.tablename}"`).join(", ");
   await db.$executeRawUnsafe(`TRUNCATE TABLE ${list} RESTART IDENTITY CASCADE`);
 }

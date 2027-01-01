@@ -106,16 +106,16 @@ model KnowledgeArticle {
   title       String
   body        String
   tags        String[]  @default([])
-  /// manual | website | file | faq
+  /// manual | website | file | faq | shop
   source      String    @default("manual")
-  /// The page it came from (website) or the file name (file).
+  /// The page it came from (website), the file name (file), or "product:12" / "page:34" (shop).
   sourceRef   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
-  @@index([workspaceId, source])
+  @@index([workspaceId, source, sourceRef])
 }
 
 /// Steps to follow first for one kind of issue ("failed payout: check payouts, provider status, webhook log").
@@ -1064,6 +1064,13 @@ model ShopConnection {
   lastOkAt          DateTime?
   lastError         String?
   pluginVersion     String?
+  /// Full sync in progress: its id, start, and last news; null id = none running.
+  syncId            String?
+  syncStartedAt     DateTime?
+  syncSeenAt        DateTime?
+  syncedAt          DateTime?
+  productCount      Int               @default(0)
+  pageCount         Int               @default(0)
   connectedByUserId String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt

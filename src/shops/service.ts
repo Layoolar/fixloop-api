@@ -8,6 +8,7 @@ import { decrypt, encrypt, randomToken, safeEqual, sha256 } from "../lib/crypto.
 import { HttpError, unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { HEADER, pingProof, signatureValid, signedHeaders } from "./signing.js";
+import { deleteShopArticles, syncView } from "./sync.js";
 import { createShopTransport, SHOP_API_PATH, ShopCallError } from "./transport.js";
 
 // WooCommerce shops (WooCommerce-Plan §4.1-4.2): connect, signed calls both ways, disconnect.
@@ -37,7 +38,10 @@ export async function exchangeConnectCode(deps: Deps, input: { code: string; ver
   if (!claimed.count) throw gone();
 
   const previous = await db.shopConnection.findUnique({ where: { workspaceId: row.workspaceId } });
-  if (previous && previous.siteUrl !== row.siteUrl) await tellShopDisconnected(deps, previous);
+  if (previous && previous.siteUrl !== row.siteUrl) {
+    await tellShopDisconnected(deps, previous);
+    await deleteShopArticles(db, row.workspaceId);
+  }
   const secret = randomToken(32);
   const data = {
     siteUrl: row.siteUrl,
@@ -48,6 +52,9 @@ export async function exchangeConnectCode(deps: Deps, input: { code: string; ver
     lastOkAt: null,
     lastError: null,
     name: null,
+    syncId: null,
+    syncedAt: null,
+    ...(previous?.siteUrl === row.siteUrl ? {} : { productCount: 0, pageCount: 0 }),
     pluginVersion: input.pluginVersion,
     connectedByUserId: row.userId,
   };
@@ -91,7 +98,7 @@ export async function deleteOldShopNonces(db: Db, now = Date.now()): Promise<num
 
 // ---- Calls to the plugin ----
 
-export type ShopEndpoint = "ping" | "disconnect";
+export type ShopEndpoint = "ping" | "disconnect" | "sync";
 export type ShopCall<T> = { ok: true; data: T } | { ok: false; reason: "unreachable" | "refused" | "rate_limited" | "bad_answer"; message: string };
 
 /** One signed POST to the shop's plugin. Only ever the address saved when this workspace connected it. */
@@ -143,7 +150,11 @@ async function tellShopDisconnected(deps: Deps, shop: ShopConnection): Promise<v
 /** Ends the connection on our side; `by` app also tells the plugin (best effort). */
 export async function disconnectShop(deps: Deps, shop: ShopConnection, by: { kind: "user"; userId: string } | { kind: "shop" }): Promise<void> {
   if (by.kind === "user") await tellShopDisconnected(deps, shop);
-  await deps.db.shopConnection.update({ where: { id: shop.id }, data: { status: "removed", secretEnc: "", lastError: null } });
+  // What came from the shop goes with it.
+  await deps.db.$transaction([
+    deleteShopArticles(deps.db, shop.workspaceId),
+    deps.db.shopConnection.update({ where: { id: shop.id }, data: { status: "removed", secretEnc: "", lastError: null, syncId: null, syncedAt: null, productCount: 0, pageCount: 0 } }),
+  ]);
   await audit(deps.db, {
     workspaceId: shop.workspaceId,
     actorType: by.kind === "user" ? "user" : "system",
@@ -164,5 +175,6 @@ export const serializeShop = (s: ShopConnection) => ({
   lastOkAt: s.lastOkAt,
   lastError: s.lastError,
   pluginVersion: s.pluginVersion,
+  sync: syncView(s),
   createdAt: s.createdAt,
 });

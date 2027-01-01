@@ -3,8 +3,9 @@ import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
-import { badRequest, notFound } from "../lib/errors.js";
-import { checkShop, createConnectCode, disconnectShop, exchangeConnectCode, serializeShop, verifyShopRequest } from "../shops/service.js";
+import { badRequest, HttpError, notFound } from "../lib/errors.js";
+import { applySync, syncBody, syncView } from "../shops/sync.js";
+import { callShop, checkShop, createConnectCode, disconnectShop, exchangeConnectCode, serializeShop, verifyShopRequest } from "../shops/service.js";
 import { checkShopUrls, ShopCallError } from "../shops/transport.js";
 
 const address = z.string().trim().min(8).max(500);
@@ -60,6 +61,16 @@ export function shopRoutes(deps: AppDeps): Router {
     res.json({ shop: after ? serializeShop(after) : null });
   });
 
+  // "Sync now": the plugin sends everything again in the background.
+  r.post("/sync", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    const shop = await current(a.workspaceId);
+    if (!shop) throw notFound("No shop is connected");
+    const out = await callShop(deps, shop, "sync", {}, z.object({ ok: z.literal(true) }));
+    if (!out.ok) throw new HttpError(502, "shop_unreachable", out.message);
+    res.status(202).json({ ok: true });
+  });
+
   r.delete("/", async (req, res) => {
     const a = requireCan(req, "integrations");
     const shop = await current(a.workspaceId);
@@ -97,7 +108,13 @@ export function pluginRoutes(deps: AppDeps): Router {
   r.post("/status", async (req, res) => {
     const shop = await verifyShopRequest(db, req);
     const ws = await db.workspace.findUniqueOrThrow({ where: { id: shop.workspaceId }, select: { name: true } });
-    res.json({ workspace: ws.name, reachable: shop.status === "active" && !!shop.verifiedAt, checked: !!shop.verifiedAt || !!shop.lastError, problem: shop.lastError });
+    res.json({ workspace: ws.name, reachable: shop.status === "active" && !!shop.verifiedAt, checked: !!shop.verifiedAt || !!shop.lastError, problem: shop.lastError, sync: syncView(shop) });
+  });
+
+  // Products and pages, one part at a time.
+  r.post("/sync", async (req, res) => {
+    const shop = await verifyShopRequest(db, req);
+    res.json(await applySync(db, shop, syncBody.parse(req.body)));
   });
 
   r.post("/disconnect", async (req, res) => {

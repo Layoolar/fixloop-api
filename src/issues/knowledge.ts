@@ -1,5 +1,6 @@
 import type { Conversation, Issue } from "@prisma/client";
 import type { Db } from "../db.js";
+import { articleCandidates } from "../knowledge/pick.js";
 import { words } from "./text.js";
 
 // Better answers (Brainstorm §6): what an investigation gets besides the issue itself.
@@ -45,7 +46,7 @@ export async function buildKnowledge(db: Db, issue: Issue & { conversation: Conv
   const lower = text.toLowerCase();
 
   const [articles, playbooks, workspace, pastIssues, edited] = await Promise.all([
-    db.knowledgeArticle.findMany({ where: { workspaceId: issue.workspaceId }, take: 200 }),
+    articleCandidates(db, issue.workspaceId, mine, 200),
     db.playbook.findMany({ where: { workspaceId: issue.workspaceId, enabled: true }, take: 100 }),
     db.workspace.findUnique({ where: { id: issue.workspaceId }, select: { styleNotes: true } }),
     db.issue.findMany({
