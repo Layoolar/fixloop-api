@@ -31,7 +31,11 @@ Each customer connects their own WhatsApp Business number. They do Meta's verifi
 - Stage B, one click: Fixloop becomes a Meta Tech Provider and adds Embedded Signup. Needs Fixloop's business verification, then App Review (two videos: sending a message, creating a template). Uses Business Integration System User tokens per customer.
 - Customers with an Official Business Account (green tick) can also use the Groups API: groups created by the number, up to 8 people each, one group per tenant.
 
-## 3. Open items from the checklist
+## 3. Easy setup for non-technical teams
+
+Plan: [Easy-Setup-Plan.md](Easy-Setup-Plan.md). Value before GitHub, no terminal, hand-off to a developer, secrets saved from the browser.
+
+## 4. Open items from the checklist
 
 - Live tests with real keys: Slack, helpdesks, logs, trackers, GitHub App permissions (Issues read/write, Deployments read, deployment status).
 - Publish the `fixloop` CLI to npm.
