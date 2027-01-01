@@ -42,6 +42,13 @@ const schema = z.object({
   /** Weighted tokens per job, so one runaway job can't use the whole trial. */
   TRIAL_JOB_TOKEN_LIMIT: z.coerce.number().int().positive().default(4_000_000),
   ANTHROPIC_UPSTREAM_URL: z.string().url().default("https://api.anthropic.com"),
+  // Setup helper chat (phase 27). Uses ANTHROPIC_API_KEY.
+  HELPER_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  // Staff who may open the internal setup funnel page (comma-separated emails).
+  STAFF_EMAILS: z.string().default("").transform((s) => s.split(",").map((e) => e.trim().toLowerCase()).filter(Boolean)),
+  // Setup nudge emails (phase 27), sent through Resend. Both or none; without them no nudges go out.
+  RESEND_API_KEY: z.string().default("").transform((s) => s.trim()),
+  EMAIL_FROM: z.string().default("").transform((s) => s.trim()),
   // Optional: Fixloop's shared Telegram bot. Customers add it instead of creating their own.
   TELEGRAM_SHARED_BOT_TOKEN: z.string().default("").transform((s) => s.trim()),
   // Optional: Fixloop's own WhatsApp number on Meta's Cloud API (Roadmap §1). All four, or none.
@@ -101,6 +108,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const sl = [cfg.SLACK_CLIENT_ID, cfg.SLACK_CLIENT_SECRET, cfg.SLACK_SIGNING_SECRET].filter(Boolean).length;
   if (sl !== 0 && sl !== 3) {
     throw new Error("Invalid configuration:\n  - SLACK_*: set all three (CLIENT_ID, CLIENT_SECRET, SIGNING_SECRET) or none");
+  }
+  if (!cfg.RESEND_API_KEY !== !cfg.EMAIL_FROM) {
+    throw new Error("Invalid configuration:\n  - RESEND_API_KEY and EMAIL_FROM: set both or none");
   }
   if (!cfg.SUPABASE_OAUTH_CLIENT_ID !== !cfg.SUPABASE_OAUTH_CLIENT_SECRET) {
     throw new Error("Invalid configuration:\n  - SUPABASE_OAUTH_*: set both (CLIENT_ID, CLIENT_SECRET) or none");

@@ -18,6 +18,12 @@ Short list. Details in [Deploy.md](Deploy.md).
 - Check `TRIAL_DAYS` (14), `TRIAL_TOKEN_LIMIT`, `TRIAL_JOB_TOKEN_LIMIT` fit your budget
 - `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 26 or later: `4e93d65`)
 
+## Setup extras (optional)
+- `STAFF_EMAILS`: your email, to open the setup funnel page (/internal/funnel)
+- `RESEND_API_KEY` + `EMAIL_FROM`: reminder emails (max 2 per sign-up). Verify the sending domain in Resend first
+- Frontend `NEXT_PUBLIC_BOOKING_URL`: your calendar link for "Book a 15-minute setup call"
+- Frontend `NEXT_PUBLIC_SETUP_VIDEOS`: record the 30-second step videos, then add their embed links
+
 ## GitHub
 - Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`
 - Put its App ID, slug, private key, client ID, client secret and webhook secret in `.env`

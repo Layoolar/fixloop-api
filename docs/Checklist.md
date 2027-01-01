@@ -429,12 +429,12 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 27: Polish (§7 phase 7)
 
-- [ ] Demo sandbox: "See it with demo data" fills a sample workspace (messages, a finished investigation, a draft)
-- [ ] Setup helper chat: answers setup questions from the docs and the workspace's setup status; never sees secrets
-- [ ] 30-second captioned video per step (founder records; the pages embed them)
-- [ ] Nudges: at most two messages (email or WhatsApp) with a link back to the exact step
-- [ ] "Book a 15-minute setup call" button for the first customers
-- [ ] Setup funnel: step started, finished and failed events without personal data; an internal page with drop-off and time per step. Targets: 70% of sign-ups reach a first draft, median time to first draft under 5 minutes, Level 2 under 5 minutes for a developer
-- [ ] The CLI and the Claude Code plugin still work with the new flow (automatic repo pick, same steps), with tests
+- [x] Demo sandbox: "See it with demo data" fills a sample workspace (messages, a finished investigation, a draft)
+- [x] Setup helper chat: answers setup questions from the docs and the workspace's setup status; never sees secrets
+- [x] 30-second captioned video per step (founder records; the pages embed them): slots built, filled from `NEXT_PUBLIC_SETUP_VIDEOS`
+- [x] Nudges: at most two messages (email or WhatsApp) with a link back to the exact step (email through Resend; WhatsApp would need an approved Meta template)
+- [x] "Book a 15-minute setup call" button for the first customers
+- [x] Setup funnel: step started, finished and failed events without personal data; an internal page with drop-off and time per step. Targets: 70% of sign-ups reach a first draft, median time to first draft under 5 minutes, Level 2 under 5 minutes for a developer
+- [x] The CLI and the Claude Code plugin still work with the new flow (automatic repo pick, same steps), with tests
 - [ ] Google sign-in (later)
-- [ ] Landing page and docs updated to the new setup (minutes instead of 20, quick answers, trial without a key); real pricing replaces the placeholder (founder)
+- [x] Landing page and docs updated to the new setup (minutes instead of 20, quick answers, trial without a key); real pricing replaces the placeholder (founder: pricing still open, see Go-Live.md)

@@ -225,6 +225,12 @@ export function githubRoutes(deps: AppDeps): Router {
     const a = requireCan(req, "repos");
     const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!repo) throw notFound();
+    // One at a time: the Setup page may already have started one by itself (the CLI asks too).
+    const running = await db.task.findFirst({ where: { repositoryId: repo.id, type: "connection_test", state: { in: ["created", "dispatched", "running"] } }, orderBy: { createdAt: "desc" } });
+    if (running) {
+      res.status(200).json({ task: serializeTask(running) });
+      return;
+    }
     const dispatched = await startConnectionTest(deps, repo, { type: "user", id: a.userId });
     res.status(201).json({ task: serializeTask(dispatched) });
   });

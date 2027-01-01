@@ -4,7 +4,7 @@ import type { Role } from "@prisma/client";
 import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
 import { randomToken, sha256 } from "../lib/crypto.js";
-import { badRequest, forbidden, notFound } from "../lib/errors.js";
+import { badRequest, forbidden, HttpError, notFound } from "../lib/errors.js";
 import { auth, requireAuth, requireOwner } from "../auth/middleware.js";
 import { ROLES, requireCan } from "../auth/roles.js";
 import { auditExport } from "../workspace/audit-export.js";
@@ -17,6 +17,8 @@ import { DEFAULT_ACK } from "../integrations/telegram/team.js";
 import { DEFAULT_FIXED_NOTICE } from "../tasks/deploys.js";
 import { PRODUCT } from "../product.js";
 import { trialStatus, useTrial } from "../trial/claude.js";
+import { recordSetupEvents } from "../setup/funnel.js";
+import { createDemo, removeDemo } from "../setup/demo.js";
 
 const patchBody = z
   .object({
@@ -165,7 +167,9 @@ export function workspaceRoutes(deps: AppDeps): Router {
   r.get("/setup", async (req, res) => {
     // The Setup page polls this, so the helper file is noticed without a "Check" button.
     await refreshWorkflows(deps, auth(req).workspaceId);
-    res.json(await setupStatus(db, auth(req).workspaceId));
+    const status = await setupStatus(db, auth(req).workspaceId);
+    await recordSetupEvents(db, auth(req).workspaceId, status.steps).catch(() => undefined);
+    res.json(status);
   });
 
   // Members (Plan §14.8, simple): owners invite with a one-time link and can remove members.
@@ -184,6 +188,38 @@ export function workspaceRoutes(deps: AppDeps): Router {
 
   // "Send to my developer" (Easy-Setup-Plan §3 Level 2): a one-time link that always gives the
   // Developer role and lands on the technical setup steps. Same 7-day expiry as other invites.
+  // "See it with demo data": two sample conversations with suggested answers. Nothing is ever sent.
+  r.post("/demo", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    res.status(201).json(await createDemo(db, a.workspaceId, a.userId));
+  });
+
+  r.delete("/demo", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    res.json({ removed: await removeDemo(db, a.workspaceId, a.userId) });
+  });
+
+  // Setup helper chat: the setup guide and this workspace's step states, never secrets.
+  r.post("/setup/helper", async (req, res) => {
+    const a = auth(req);
+    if (!deps.setupHelper) throw new HttpError(409, "helper_unavailable", "The setup helper isn't available here. Use Send to my developer, or book a call.");
+    const body = z
+      .object({
+        question: z.string().trim().min(1).max(1000),
+        history: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(3000) })).max(12).default([]),
+      })
+      .strict()
+      .parse(req.body);
+    // Keep the last turns, starting with a question, alternating.
+    let history = body.history.slice(-6);
+    while (history.length && history[0]!.role !== "user") history = history.slice(1);
+    if (history.some((h, i) => h.role !== (i % 2 === 0 ? "user" : "assistant")) || history.length % 2) history = [];
+    const status = await setupStatus(db, a.workspaceId);
+    const out = await deps.setupHelper.answer({ steps: status.steps.map((s) => ({ key: s.key, level: s.level, state: s.state, detail: s.detail, why: s.why })), question: body.question, history });
+    if (!out.ok) throw new HttpError(502, "helper_failed", "The helper couldn't answer just now. Try again, or use Send to my developer.");
+    res.json({ answer: out.text });
+  });
+
   // Trial Claude: status, and "use trial Claude" (saves the pass into a repo's GitHub secrets).
   r.get("/trial", async (req, res) => {
     const a = auth(req);

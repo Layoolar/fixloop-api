@@ -15,6 +15,8 @@ import { autoInvestigate } from "./tasks/investigate.js";
 import { createOidcVerifier } from "./tasks/oidc.js";
 import { sweepTasks } from "./tasks/service.js";
 import { cleanupDbSetups, deleteExpiredSessions } from "./setup/db-setup.js";
+import { createAnthropicSetupHelper } from "./setup/helper.js";
+import { createResendEmail, sendNudges } from "./setup/nudges.js";
 import { createBasicTriageClient } from "./triage/basic.js";
 import { createAnthropicTriageClient } from "./triage/client.js";
 import { TriageScheduler } from "./triage/service.js";
@@ -42,6 +44,8 @@ export function buildDeps(config: Config): AppDeps {
     github,
     oidc: createOidcVerifier({ audience: config.OIDC_AUDIENCE }),
     // Quick answers run on our model; without a key there are none (investigations still draft).
+    setupHelper: config.ANTHROPIC_API_KEY ? createAnthropicSetupHelper({ apiKey: config.ANTHROPIC_API_KEY, model: config.HELPER_MODEL }) : undefined,
+    email: config.RESEND_API_KEY ? createResendEmail({ apiKey: config.RESEND_API_KEY, from: config.EMAIL_FROM }) : undefined,
     quickAnswers: config.ANTHROPIC_API_KEY ? createAnthropicQuickAnswerClient({ apiKey: config.ANTHROPIC_API_KEY, model: config.QUICK_ANSWER_MODEL }) : undefined,
   };
 
@@ -75,6 +79,7 @@ export function startSweeper(deps: AppDeps, intervalMs = 60_000): () => void {
       .then(async (r) => {
         if (r.expired) logger.info({ expired: r.expired }, "sweeper expired tasks");
         await deleteExpiredSessions(deps).catch(() => 0);
+        await sendNudges(deps).catch((err: Error) => logger.warn({ err: { message: err.message } }, "setup nudges failed"));
         await cleanupDbSetups(deps).catch((err: Error) => logger.warn({ err: { message: err.message } }, "db setup cleanup failed"));
         await runPeriodicChecks(deps);
       })

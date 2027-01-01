@@ -117,6 +117,7 @@ export function meRoutes(deps: AppDeps): Router {
       role: a.role,
       can: CAPABILITIES[a.role],
       workspace: { id: workspace.id, name: workspace.name, autoInvestigate: workspace.autoInvestigate },
+      staff: deps.config.STAFF_EMAILS.includes(user.email.toLowerCase()),
     });
   });
   return r;
