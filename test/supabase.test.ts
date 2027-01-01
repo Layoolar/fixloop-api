@@ -103,5 +103,19 @@ describe("connect Supabase", () => {
     const sql = readOnlySql('ro"x', "p'w", ["public"]);
     expect(sql).toContain(`CREATE ROLE "ro""x" LOGIN PASSWORD 'p''w'`);
     expect(sql).toContain(`ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA "public" GRANT SELECT ON TABLES TO "ro""x"`);
+    expect(sql).toContain(`EXECUTE 'ALTER ROLE "ro""x" BYPASSRLS'`);
+  });
+
+  it("lets the login past row-level security when the owner may grant it, and never fails when not", async () => {
+    const role = `rls_${Date.now().toString(36)}`;
+    await db.$executeRawUnsafe(`CREATE ROLE "${role}" LOGIN PASSWORD 'x12345678'`);
+    try {
+      const line = readOnlySql(role, "x", ["public"]).split("\n").find((l) => l.startsWith("DO $$"))!;
+      await db.$executeRawUnsafe(line);
+      const rows = await db.$queryRawUnsafe<Array<{ rolbypassrls: boolean }>>(`SELECT rolbypassrls FROM pg_roles WHERE rolname = '${role}'`);
+      expect(rows[0]?.rolbypassrls).toBe(true);
+    } finally {
+      await db.$executeRawUnsafe(`DROP ROLE "${role}"`);
+    }
   });
 });

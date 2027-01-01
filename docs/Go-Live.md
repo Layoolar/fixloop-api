@@ -16,7 +16,7 @@ Short list. Details in [Deploy.md](Deploy.md).
 - `TRIAL_ANTHROPIC_API_KEY`: a separate Anthropic key just for trials, with a monthly spend limit set in the Anthropic Console (empty = no trial offer)
 - Ask Anthropic for zero data retention on that trial key
 - Check `TRIAL_DAYS` (14), `TRIAL_TOKEN_LIMIT`, `TRIAL_JOB_TOKEN_LIMIT` fit your budget
-- `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 26 or later: `4e93d65`)
+- `ACTION_REF`: the commit SHA of the released fixloop-actions (use `c253a632b08c8fe9f4a13506496a5768862e8046` or later: trial Claude and the row-level security fix)
 
 ## Setup extras (optional)
 - `STAFF_EMAILS`: your email, to open the setup funnel page (/internal/funnel)

@@ -50,6 +50,8 @@ export interface GitHubApi {
   getSecretsPublicKey(installationId: number, fullName: string): Promise<{ keyId: string; key: string }>;
   /** Names of the repo's Actions secrets (never values). */
   listSecretNames(installationId: number, fullName: string): Promise<string[]>;
+  /** Names of organization secrets shared with the repo (never values). */
+  listOrgSecretNames(installationId: number, fullName: string): Promise<string[]>;
   /** Saves an already sealed value (Secrets write permission). */
   putSecret(installationId: number, fullName: string, name: string, encryptedValue: string, keyId: string): Promise<void>;
   deleteSecret(installationId: number, fullName: string, name: string): Promise<void>;
@@ -227,6 +229,12 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
     async listSecretNames(installationId, fullName) {
       const token = await installationToken(installationId);
       const { data } = await request<{ secrets: Array<{ name: string }> }>("GET", `/repos/${fullName}/actions/secrets?per_page=100`, token);
+      return data.secrets.map((s) => s.name);
+    },
+
+    async listOrgSecretNames(installationId, fullName) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ secrets: Array<{ name: string }> }>("GET", `/repos/${fullName}/actions/organization-secrets?per_page=100`, token);
       return data.secrets.map((s) => s.name);
     },
 

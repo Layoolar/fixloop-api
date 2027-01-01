@@ -39,6 +39,9 @@ export function readOnlySql(role: string, password: string, schemas: string[]): 
     lines.push(`GRANT USAGE ON SCHEMA ${ident(s)} TO ${r};`, `GRANT SELECT ON ALL TABLES IN SCHEMA ${ident(s)} TO ${r};`, `ALTER DEFAULT PRIVILEGES FOR ROLE postgres IN SCHEMA ${ident(s)} GRANT SELECT ON TABLES TO ${r};`);
   }
   lines.push(`ALTER ROLE ${r} SET default_transaction_read_only = on;`, `ALTER ROLE ${r} SET statement_timeout = '30s';`);
+  // Row-level security hides rows from logins without a rule. BYPASSRLS keeps the login read-only
+  // but lets it see what the owner sees; if the project doesn't allow it, the rest still applies.
+  lines.push(`DO $$ BEGIN EXECUTE 'ALTER ROLE ${r.replace(/'/g, "''")} BYPASSRLS'; EXCEPTION WHEN insufficient_privilege THEN NULL; END $$;`);
   return lines.join("\n");
 }
 

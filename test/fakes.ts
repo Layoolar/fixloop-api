@@ -74,6 +74,12 @@ export class FakeGitHub implements GitHubApi {
     if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
     return [...(this.secrets.get(fullName)?.keys() ?? [])];
   }
+  /** Organization secrets shared with a repo. */
+  orgSecrets = new Map<string, string[]>();
+  async listOrgSecretNames(_id: number, fullName: string) {
+    if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    return this.orgSecrets.get(fullName) ?? [];
+  }
   async putSecret(_id: number, fullName: string, name: string, encryptedValue: string, keyId: string) {
     if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
     if (!this.secrets.has(fullName)) this.secrets.set(fullName, new Map());

@@ -12,7 +12,7 @@ import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
 import { GitHubError } from "../integrations/github/client.js";
 import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
-import { helperFileUrl, pickHome, startConnectionTest } from "../setup/auto.js";
+import { CLAUDE_SECRETS, helperFileUrl, pickHome, startConnectionTest, startTestWhenReady } from "../setup/auto.js";
 import { looksSealed, SAVABLE_SECRETS } from "../setup/secrets.js";
 import { dbSetupStatus, startDbSetup } from "../setup/db-setup.js";
 import { supabaseEnabled } from "../config.js";
@@ -278,7 +278,8 @@ export function githubRoutes(deps: AppDeps): Router {
       throw err;
     }
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "github.secret_saved", targetType: "repository", targetId: repo.id, metadata: { name } });
-    res.json({ ok: true, name });
+    const testStarted = (CLAUDE_SECRETS as readonly string[]).includes(name) ? await startTestWhenReady(deps, repo, { claudeSaved: true, actor: { type: "user", id: a.userId } }) : false;
+    res.json({ ok: true, name, testStarted });
   });
 
   // Database without SQL: after the owner URL is saved (sealed), a job in the customer's runner

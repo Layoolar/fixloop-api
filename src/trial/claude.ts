@@ -9,6 +9,7 @@ import { decrypt, encrypt, randomToken, sha256 } from "../lib/crypto.js";
 import { HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { sealForGitHub } from "../lib/seal.js";
+import { startTestWhenReady } from "../setup/auto.js";
 
 // Trial Claude (Easy setup phase 6 / Checklist phase 26). A trial workspace has no Claude key yet.
 // A pass is saved in its GitHub as FIXLOOP_PROXY_TOKEN. Each job swaps that pass, together with
@@ -94,6 +95,7 @@ export async function useTrial(deps: Pick<AppDeps, "db" | "github" | "config">, 
     await audit(db, { workspaceId: who.workspaceId, actorType: "user", actorId: who.userId, action: "trial.started", targetType: "workspace", targetId: who.workspaceId, metadata: { days: config.TRIAL_DAYS } });
   }
   await audit(db, { workspaceId: who.workspaceId, actorType: "user", actorId: who.userId, action: "github.secret_saved", targetType: "repository", targetId: repo.id, metadata: { name: PASS_SECRET } });
+  await startTestWhenReady(deps, repo, { claudeSaved: true, actor: { type: "user", id: who.userId } });
   return trialStatus(db, config, who.workspaceId);
 }
 
