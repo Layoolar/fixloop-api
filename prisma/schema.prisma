@@ -51,6 +51,9 @@ model Workspace {
   siteCrawledAt       DateTime?
   sitePages           Int?
   siteError           String?
+  /// Read-only setup progress link (hash of its token); null = none.
+  progressTokenHash   String?      @unique
+  progressTokenAt     DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
@@ -169,6 +172,8 @@ model WorkspaceInvite {
   usedById    String?
   /// The role whoever uses the invite gets.
   role        Role      @default(agent)
+  /// "handoff": sent by the owner to their developer for the technical setup steps.
+  purpose     String?
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 

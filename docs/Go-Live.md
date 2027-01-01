@@ -1,0 +1,30 @@
+# Go live: what you need
+
+Short list. Details in [Deploy.md](Deploy.md).
+
+## Hosting
+- Postgres database (Neon, Supabase, Railway or RDS)
+- API server (Node 23): `pnpm build`, `npx prisma migrate deploy`, `node dist/server.js`
+- Frontend (Vercel or any Node host), `API_URL` pointing at the API
+- Domains: `chattaloop.com` (app) and `api.chattaloop.com` (API), HTTPS on both
+
+## API settings (.env on the server)
+- `DATABASE_URL`, `PUBLIC_API_URL`, `PUBLIC_APP_URL`
+- `ENCRYPTION_KEY`, `SESSION_SECRET`: new random values, never the dev ones
+- `ANTHROPIC_API_KEY`: sorting messages and quick answers
+- `QUICK_ANSWER_MODEL`: Opus 5.5 by default; Haiku to save money
+- `ACTION_REF`: the commit SHA of the released fixloop-actions
+
+## GitHub
+- Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`
+- Put its App ID, slug, private key, client ID, client secret and webhook secret in `.env`
+
+## Channels
+- Telegram: shared bot token from @BotFather (`TELEGRAM_SHARED_BOT_TOKEN`), privacy mode off
+- WhatsApp: Meta business verification approved, number added, permanent token, webhook `https://api.chattaloop.com/api/webhooks/whatsapp`
+- Slack: create the Chattaloop Slack app and turn on public distribution ([Slack-App.md](Slack-App.md)), then set the 3 `SLACK_*` values
+
+## Business
+- Real prices on the landing page (they're placeholders today)
+- Privacy policy and terms reviewed (the `/docs/terms` page)
+- Support email on the site

@@ -391,10 +391,10 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 23: Hand-off (§7 phase 3)
 
-- [ ] "Send to my developer" on every technical step: an invite link (email or WhatsApp share) that opens only the remaining technical steps
-- [ ] Developer role landing page after joining through that link
-- [ ] Shareable read-only progress link for the owner
-- [ ] Tests: invite links expire, are single-use and give only the Developer role
+- [x] "Send to my developer" on every technical step: an invite link (email, slack, or WhatsApp share) that opens only the remaining technical steps
+- [x] Developer role landing page after joining through that link
+- [x] Shareable read-only progress link for the owner
+- [x] Tests: invite links expire, are single-use and give only the Developer role
 
 ## Phase 24: Save to GitHub from the browser (§7 phase 4)
 

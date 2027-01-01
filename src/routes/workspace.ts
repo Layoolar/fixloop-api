@@ -15,6 +15,7 @@ import { deleteWorkspace } from "../workspace/delete.js";
 import { ACTIVE_STATES } from "../tasks/service.js";
 import { DEFAULT_ACK } from "../integrations/telegram/team.js";
 import { DEFAULT_FIXED_NOTICE } from "../tasks/deploys.js";
+import { PRODUCT } from "../product.js";
 
 const patchBody = z
   .object({
@@ -79,6 +80,7 @@ const roleBody = z.enum(ROLES as [Role, ...Role[]]);
 
 export const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const INVITE_PREFIX = "flinv_";
+export const PROGRESS_PREFIX = "flprog_";
 
 export function workspaceRoutes(deps: AppDeps): Router {
   const r = Router();
@@ -179,13 +181,54 @@ export function workspaceRoutes(deps: AppDeps): Router {
     res.status(201).json({ invite: { id: invite.id, role: invite.role, expiresAt: invite.expiresAt }, url: `${config.PUBLIC_APP_URL}/signup?invite=${token}` });
   });
 
+  // "Send to my developer" (Easy-Setup-Plan §3 Level 2): a one-time link that always gives the
+  // Developer role and lands on the technical setup steps. Same 7-day expiry as other invites.
+  r.post("/handoff", async (req, res) => {
+    const a = requireCan(req, "members");
+    z.object({}).strict().parse(req.body ?? {});
+    const token = INVITE_PREFIX + randomToken(24);
+    const invite = await db.workspaceInvite.create({
+      data: { workspaceId: a.workspaceId, tokenHash: sha256(token), createdById: a.userId, role: "developer", purpose: "handoff", expiresAt: new Date(Date.now() + INVITE_TTL_MS) },
+    });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "invite.created", targetType: "invite", targetId: invite.id, metadata: { role: "developer", purpose: "handoff" } });
+    const w = await db.workspace.findUniqueOrThrow({ where: { id: a.workspaceId }, select: { name: true } });
+    res.status(201).json({
+      invite: { id: invite.id, role: invite.role, expiresAt: invite.expiresAt },
+      url: `${config.PUBLIC_APP_URL}/signup?invite=${token}&next=${encodeURIComponent("/setup")}`,
+      message: `Hi! Could you connect ${w.name}'s app to ${PRODUCT.name}? It takes about 3 minutes, no terminal needed. This link works once and expires in 7 days:`,
+    });
+  });
+
+  // Read-only setup progress for the owner to share (e.g. to watch the developer finish).
+  r.get("/progress-link", async (req, res) => {
+    const a = requireCan(req, "members");
+    const w = await db.workspace.findUniqueOrThrow({ where: { id: a.workspaceId }, select: { progressTokenHash: true, progressTokenAt: true } });
+    res.json({ active: !!w.progressTokenHash, createdAt: w.progressTokenAt });
+  });
+
+  // A new link replaces the old one; the token is shown once, only its hash is kept.
+  r.post("/progress-link", async (req, res) => {
+    const a = requireCan(req, "members");
+    const token = PROGRESS_PREFIX + randomToken(24);
+    await db.workspace.update({ where: { id: a.workspaceId }, data: { progressTokenHash: sha256(token), progressTokenAt: new Date() } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "progress_link.created", targetType: "workspace", targetId: a.workspaceId });
+    res.status(201).json({ url: `${config.PUBLIC_APP_URL}/progress/${token}` });
+  });
+
+  r.delete("/progress-link", async (req, res) => {
+    const a = requireCan(req, "members");
+    await db.workspace.update({ where: { id: a.workspaceId }, data: { progressTokenHash: null, progressTokenAt: null } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "progress_link.revoked", targetType: "workspace", targetId: a.workspaceId });
+    res.json({ ok: true });
+  });
+
   r.get("/invites", async (req, res) => {
     const a = requireCan(req, "members");
     const invites = await db.workspaceInvite.findMany({
       where: { workspaceId: a.workspaceId, usedAt: null, expiresAt: { gt: new Date() } },
       orderBy: { createdAt: "desc" },
     });
-    res.json({ invites: invites.map((i) => ({ id: i.id, role: i.role, expiresAt: i.expiresAt, createdAt: i.createdAt })) });
+    res.json({ invites: invites.map((i) => ({ id: i.id, role: i.role, purpose: i.purpose, expiresAt: i.expiresAt, createdAt: i.createdAt })) });
   });
 
   r.delete("/invites/:id", async (req, res) => {
