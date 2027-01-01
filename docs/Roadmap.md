@@ -35,7 +35,21 @@ Each customer connects their own WhatsApp Business number. They do Meta's verifi
 
 Plan: [Easy-Setup-Plan.md](Easy-Setup-Plan.md). Value before GitHub, no terminal, hand-off to a developer, secrets saved from the browser.
 
-## 4. Open items from the checklist
+## 4. Knowledge base: public and team-only (later)
+
+Build a knowledge base per workspace from two sources:
+
+- **Crawled pages:** the website import from Easy setup (Phase 22), kept fresh with scheduled re-crawls.
+- **Solved issues:** each resolved issue becomes a draft article (question, cause, answer), with customer names, emails, IDs and data removed. A person reviews it before it's saved.
+
+Two audiences:
+
+- **Public:** articles marked public appear on a help center page the company can link to or embed, and are indexed for search engines. Only reviewed articles with no customer data.
+- **Team-only:** internal details (diagnosis, queries, code areas, runbooks) show only to signed-in team members.
+
+Both feed quick answers and investigations. A public article never includes anything from a team-only one.
+
+## 5. Open items from the checklist
 
 - Live tests with real keys: Slack, helpdesks, logs, trackers, GitHub App permissions (Issues read/write, Deployments read, deployment status).
 - Publish the `fixloop` CLI to npm.

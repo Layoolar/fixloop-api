@@ -174,12 +174,14 @@ Start with phases 1 to 3. They remove most drop-off without any trust or legal c
 
 ---
 
-## 8. Decisions for the founder
+## 8. Decisions (accepted by the founder, 2027-01-01)
 
-1. **Chattaloop's Claude for trials (§4.1 A):** yes or no? It makes trials zero-effort, but code and data pass through our account during the trial.
-2. **Add Secrets: write to the GitHub App (§4.2)**, as an optional permission?
-3. **Quick answers from Knowledge (§3 Level 1)** run on our model at our cost. Include them in every plan, or limit them on the free tier?
-4. **Which database sign-ins first:** Supabase, Neon, or both?
+1. **Chattaloop's Claude for trials (§4.1 A): yes.** Opt-in, disclosed on the setup screen and the trust page.
+2. **Secrets: write on the GitHub App (§4.2): yes**, as an optional permission with the link fallback.
+3. **Quick answers from Knowledge (§3 Level 1): yes, in every plan.**
+4. **Database sign-ins: both Supabase and Neon.**
+
+Build all phases in §7, in order. Progress is tracked in [Checklist.md](Checklist.md), Phases 21–27.
 
 ---
 

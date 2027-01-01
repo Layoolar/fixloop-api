@@ -359,3 +359,74 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [ ] Email, Discord (later)
 - [ ] On-call alerts; assignment, SLAs and priorities (later)
 - [ ] MySQL, then MongoDB (later)
+
+---
+
+> Added 2027-01-01: easy setup for non-technical teams. Design in [Easy-Setup-Plan.md](Easy-Setup-Plan.md) (§ numbers in this part point there). All four decisions in its §8 are accepted. Built in order on `feat/roadmap`, committed and pushed after each phase.
+
+## Phase 21: Quick wins (§7 phase 1)
+
+- [ ] Setup as a wizard: one step per screen, a progress bar, one main button, "Why we need this" and "Show developer details" on each step
+- [ ] Plain words on the default screens (glossary §6); technical words only under "developer details"
+- [ ] "Add the helper file to GitHub" button: opens GitHub's new-file page with the workflow filled in (`?filename=&value=`); the step ticks itself when the file appears. Check GitHub's URL length limit
+- [ ] Automatic repository choice: turn on every repository the App can see, pick the main app (one repo, or name and language score), ask only on a tie
+- [ ] Descriptions from GitHub's description and language; the first connection test writes a better one-line description from inside the runner (editable)
+- [ ] Automatic connection test when the helper file and a Claude secret are in place, with live plain-language progress
+- [ ] Readable errors: every connection-test failure becomes one sentence of what, one of why, and one button (§4.4)
+- [ ] Tests for the repo pick, the description update and the automatic test trigger
+
+## Phase 22: Value without GitHub (§7 phase 2)
+
+- [ ] Channel tiles on the first screen: WhatsApp (our number, support link and QR code), Telegram (shared bot by default), Slack, helpdesk
+- [ ] Website import into Knowledge: crawl the public pages of a given address (same domain only, page and size limits, robots.txt respected), store as articles, re-crawl on demand
+- [ ] File import into Knowledge (PDF, Word, text) and typed FAQs
+- [ ] Quick answers from Knowledge: a draft written on our side from the customer's message plus the workspace's Knowledge only (what triage already sees); says when account data is needed and points to Level 2. In every plan
+- [ ] "Message yourself a test question": QR code and link to the workspace's channel; the inbox highlights the test issue and its draft
+- [ ] "You're live" screen with the support link, then the Level 2 banner
+- [ ] Tests: crawl limits and same-domain rule, quick answers never see other workspaces' Knowledge, drafts still need approval
+
+## Phase 23: Hand-off (§7 phase 3)
+
+- [ ] "Send to my developer" on every technical step: an invite link (email or WhatsApp share) that opens only the remaining technical steps
+- [ ] Developer role landing page after joining through that link
+- [ ] Shareable read-only progress link for the owner
+- [ ] Tests: invite links expire, are single-use and give only the Developer role
+
+## Phase 24: Save to GitHub from the browser (§7 phase 4)
+
+- [ ] GitHub App: optional Secrets read and write permission (founder updates the App); everything still works without it
+- [ ] API: repository public key and secret-name listing through the installation; a relay endpoint that accepts only sealed values and never logs them
+- [ ] Browser sealing with libsodium sealed box (GitHub's documented method); the value never reaches our API unsealed
+- [ ] Ticks per secret from the names GitHub lists
+- [ ] Guided Anthropic key: a button to Anthropic's key page, a paste box, saved with the sealed flow
+- [ ] Fallback without the permission: a link to GitHub's secret page, with copy buttons for the name
+- [ ] Trust page and docs: "your browser locks it with GitHub's lock", and the caveat that the page code comes from us
+- [ ] Tests: the relay rejects unsealed-looking input, nothing is logged, tenant isolation on the public-key and relay endpoints
+
+## Phase 25: Database without SQL (§7 phase 5)
+
+- [ ] Paste once: the owner address is saved as a temporary GitHub secret (sealed); a one-time `db_setup` job in the customer's GitHub creates the read-only user, saves its address as `FIXLOOP_DATABASE_URL` (sealed in the runner with the repo's public key, relayed by us) and deletes the temporary secret
+- [ ] Supabase sign-in (partner OAuth): create the read-only role through their API, save the address to GitHub. Check what Supabase's OAuth allows first
+- [ ] Neon sign-in (partner OAuth): the same. Check what Neon's OAuth allows first
+- [ ] "Fixes as pull requests" card: a deep link to the Actions setting with a screenshot; detect the setting if GitHub allows it
+- [ ] Log-tool and tracker keys saved with the same sealed flow
+- [ ] Tests for the `db_setup` task (Action side: the owner address is never printed, the temporary secret is removed, failure leaves no user behind)
+
+## Phase 26: Chattaloop's Claude for trials (§7 phase 6)
+
+- [ ] A model proxy on our side for trial workspaces: short-lived per-job credential instead of a key in the runner; no storage or logging of prompts and outputs
+- [ ] Anthropic zero data retention for the proxy key, if Anthropic agrees (founder)
+- [ ] Usage metering per workspace, trial limits, and a clear switch to the customer's own key when they subscribe
+- [ ] Setup screen and trust page say plainly that trial jobs send code and data to Claude through our account
+- [ ] Research: Anthropic Workload Identity Federation from GitHub Actions, for keyless own-account Claude
+- [ ] Tests: proxy tokens are per job, expire, and stop working after the trial
+
+## Phase 27: Polish (§7 phase 7)
+
+- [ ] Demo sandbox: "See it with demo data" fills a sample workspace (messages, a finished investigation, a draft)
+- [ ] Setup helper chat: answers setup questions from the docs and the workspace's setup status; never sees secrets
+- [ ] 30-second captioned video per step (founder records; the pages embed them)
+- [ ] Nudges: at most two messages (email or WhatsApp) with a link back to the exact step
+- [ ] "Book a 15-minute setup call" button for the first customers
+- [ ] Setup funnel: step started, finished and failed events without personal data; an internal page with drop-off and time per step
+- [ ] Landing page and docs updated to the new setup (minutes instead of 20, quick answers, trial without a key); real pricing replaces the placeholder (founder)
