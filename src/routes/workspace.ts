@@ -10,6 +10,7 @@ import { ROLES, requireCan } from "../auth/roles.js";
 import { auditExport } from "../workspace/audit-export.js";
 import { SESSION_COOKIE } from "../auth/session.js";
 import { setupStatus } from "../setup/status.js";
+import { refreshWorkflows } from "../setup/auto.js";
 import { deleteWorkspace } from "../workspace/delete.js";
 import { ACTIVE_STATES } from "../tasks/service.js";
 import { DEFAULT_ACK } from "../integrations/telegram/team.js";
@@ -159,6 +160,8 @@ export function workspaceRoutes(deps: AppDeps): Router {
   });
 
   r.get("/setup", async (req, res) => {
+    // The Setup page polls this, so the helper file is noticed without a "Check" button.
+    await refreshWorkflows(deps, auth(req).workspaceId);
     res.json(await setupStatus(db, auth(req).workspaceId));
   });
 

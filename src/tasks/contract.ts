@@ -15,7 +15,7 @@ export const LIMITS = {
   // Wall-clock limits per mode, plus a 5 minute grace before the sweeper expires a task.
   modeTimeoutMs: { investigate: 20 * 60 * 1000, fix: 30 * 60 * 1000 },
   graceMs: 5 * 60 * 1000,
-  maxTurns: { investigate: 30, fix: 60, connection_test: 2 },
+  maxTurns: { investigate: 30, fix: 60, connection_test: 8 },
   /** A follow-up in an issue that was already investigated starts from the known facts. */
   followUpMaxTurns: 12,
 } as const;
@@ -145,6 +145,8 @@ export const fixResult = z.object({
 
 export const connectionTestResult = z.object({
   checks: z.array(z.object({ name: str(50), ok: z.boolean(), detail: str(500) })).max(10),
+  /** One plain sentence about what the repo does, written inside the runner (Easy setup). */
+  repo_description: str(300).optional(),
 });
 
 export const resultBody = z.object({

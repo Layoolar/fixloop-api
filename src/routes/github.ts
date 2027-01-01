@@ -2,8 +2,8 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { audit } from "../lib/audit.js";
-import { randomToken, signState, verifyState } from "../lib/crypto.js";
-import { createTask, dispatchTask, serializeTask } from "../tasks/service.js";
+import { signState, verifyState } from "../lib/crypto.js";
+import { serializeTask } from "../tasks/service.js";
 import { renderWorkflow } from "../setup/workflow-template.js";
 import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
@@ -12,6 +12,7 @@ import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
 import { GitHubError } from "../integrations/github/client.js";
 import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
+import { helperFileUrl, pickHome, startConnectionTest } from "../setup/auto.js";
 
 const STATE_TTL_SECONDS = 15 * 60;
 
@@ -36,10 +37,13 @@ export function serializeRepo(r: {
   defaultBranch: string;
   private: boolean;
   description: string | null;
+  descriptionSource?: string | null;
+  language?: string | null;
   isInvestigationHome: boolean;
   enabled: boolean;
   workflowStatus: string;
   lastCheckedAt: Date | null;
+  systemId?: string | null;
 }) {
   return {
     id: r.id,
@@ -47,10 +51,13 @@ export function serializeRepo(r: {
     defaultBranch: r.defaultBranch,
     private: r.private,
     description: r.description,
+    descriptionSource: r.descriptionSource ?? null,
+    language: r.language ?? null,
     isInvestigationHome: r.isInvestigationHome,
     enabled: r.enabled,
     workflowStatus: r.workflowStatus,
     lastCheckedAt: r.lastCheckedAt,
+    systemId: r.systemId ?? null,
   };
 }
 
@@ -141,10 +148,15 @@ export function githubRoutes(deps: AppDeps): Router {
       where: { workspaceId: a.workspaceId, installation: { status: { not: "removed" } } },
       orderBy: { fullName: "asc" },
     });
+    const template = renderWorkflow(config.PUBLIC_API_URL, config.ACTION_REF);
+    // When no main app is set and two repos look equally likely, the wizard asks between them.
+    const enabled = repos.filter((x) => x.enabled);
+    const pick = enabled.some((x) => x.isInvestigationHome) ? null : pickHome(enabled);
     res.json({
-      repositories: repos.map(serializeRepo),
+      repositories: repos.map((x) => ({ ...serializeRepo(x), helperFileUrl: helperFileUrl(x.fullName, x.defaultBranch, template) })),
+      homeCandidates: pick && "tied" in pick ? pick.tied.map((x) => x.id) : [],
       workflowFile: `.github/workflows/${PRODUCT.workflowFile}`,
-      workflowTemplate: renderWorkflow(config.PUBLIC_API_URL, config.ACTION_REF),
+      workflowTemplate: template,
     });
   });
 
@@ -168,6 +180,7 @@ export function githubRoutes(deps: AppDeps): Router {
         where: { id: repo.id },
         data: {
           ...body,
+          ...(body.description !== undefined ? { descriptionSource: body.description ? "user" : null } : {}),
           ...(body.enabled === false ? { isInvestigationHome: false } : {}),
         },
       });
@@ -209,15 +222,7 @@ export function githubRoutes(deps: AppDeps): Router {
     const a = requireCan(req, "repos");
     const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!repo) throw notFound();
-    const { task } = await createTask(db, {
-      workspaceId: a.workspaceId,
-      repositoryId: repo.id,
-      type: "connection_test",
-      idempotencyKey: `${repo.id}:connection_test:${randomToken(12)}`,
-      instructions: { kind: "connection_test" },
-      actor: { type: "user", id: a.userId },
-    });
-    const dispatched = await dispatchTask(db, github, task.id, { type: "user", id: a.userId });
+    const dispatched = await startConnectionTest(deps, repo, { type: "user", id: a.userId });
     res.status(201).json({ task: serializeTask(dispatched) });
   });
 

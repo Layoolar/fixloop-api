@@ -111,7 +111,7 @@ describe("WhatsApp on Fixloop's number", () => {
     expect(view).toMatchObject({ available: true, number: "+1 555-641-3894", connected: { listenOnly: false, startCode: code } });
     expect(JSON.stringify(view)).not.toContain(WHATSAPP_ENV.WHATSAPP_ACCESS_TOKEN);
     const steps = (await owner.agent.get("/api/workspace/setup").expect(200)).body.steps;
-    expect(steps[0]).toMatchObject({ state: "done", detail: "WhatsApp turned on" });
+    expect(steps[0]).toMatchObject({ state: "done", detail: "WhatsApp is on" });
   });
 
   it("routes by support link, opens an issue, acknowledges, and sends the approved reply", async () => {

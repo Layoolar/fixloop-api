@@ -2,6 +2,7 @@ import type { Db } from "../../db.js";
 import { audit } from "../../lib/audit.js";
 import { hmacSha256Hex, safeEqual } from "../../lib/crypto.js";
 import type { GitHubApi } from "./client.js";
+import { autoPickHome } from "../../setup/auto.js";
 
 export const ACTIVE_TASK_STATES = ["created", "dispatched", "running"] as const;
 
@@ -19,6 +20,10 @@ export async function syncRepositories(db: Db, github: GitHubApi, installationRo
   for (const r of repos) {
     const githubRepoId = BigInt(r.id);
     seen.add(githubRepoId);
+    const ghDescription = r.description?.trim().slice(0, 300) || null;
+    // GitHub's own description fills in until the connection test or a person writes a better one.
+    const current = await db.repository.findUnique({ where: { installationRef_githubRepoId: { installationRef: inst.id, githubRepoId } }, select: { descriptionSource: true, description: true } });
+    const takeGitHub = ghDescription && (!current || (!current.description && current.descriptionSource !== "user") || current.descriptionSource === "github");
     await db.repository.upsert({
       where: { installationRef_githubRepoId: { installationRef: inst.id, githubRepoId } },
       create: {
@@ -28,8 +33,17 @@ export async function syncRepositories(db: Db, github: GitHubApi, installationRo
         fullName: r.fullName,
         defaultBranch: r.defaultBranch,
         private: r.private,
+        language: r.language ?? null,
+        ...(takeGitHub ? { description: ghDescription, descriptionSource: "github" } : {}),
       },
-      update: { fullName: r.fullName, defaultBranch: r.defaultBranch, private: r.private, enabled: true },
+      update: {
+        fullName: r.fullName,
+        defaultBranch: r.defaultBranch,
+        private: r.private,
+        enabled: true,
+        language: r.language ?? null,
+        ...(takeGitHub ? { description: ghDescription, descriptionSource: "github" } : {}),
+      },
     });
   }
   const existing = await db.repository.findMany({ where: { installationRef: inst.id }, select: { id: true, githubRepoId: true } });
@@ -37,6 +51,7 @@ export async function syncRepositories(db: Db, github: GitHubApi, installationRo
   if (gone.length) {
     await db.repository.updateMany({ where: { id: { in: gone } }, data: { enabled: false, isInvestigationHome: false } });
   }
+  await autoPickHome(db, inst.workspaceId);
   return repos.length;
 }
 

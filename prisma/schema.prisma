@@ -588,6 +588,10 @@ model Repository {
   defaultBranch       String
   private             Boolean            @default(true)
   description         String?
+  /// Who wrote the description: "github" (the repo's own), "runner" (written by the connection test) or "user".
+  descriptionSource   String?
+  /// Main language as GitHub reports it (used to guess the main app).
+  language            String?
   isInvestigationHome Boolean            @default(false)
   /// The system (product) this repo is part of.
   systemId            String?

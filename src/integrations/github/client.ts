@@ -11,6 +11,9 @@ export interface GitHubRepo {
   private: boolean;
   /** GitHub topics, e.g. "fixloop-system-acme" (used to import a system). */
   topics?: string[];
+  /** The repo's own description and main language on GitHub. */
+  description?: string | null;
+  language?: string | null;
 }
 
 export interface GitHubInstallationInfo {
@@ -148,10 +151,10 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
       const repos: GitHubRepo[] = [];
       for (let page = 1; page <= 20; page++) {
         const { data } = await request<{
-          repositories: Array<{ id: number; full_name: string; default_branch: string; private: boolean; topics?: string[] }>;
+          repositories: Array<{ id: number; full_name: string; default_branch: string; private: boolean; topics?: string[]; description?: string | null; language?: string | null }>;
         }>("GET", `/installation/repositories?per_page=100&page=${page}`, token);
         for (const r of data.repositories) {
-          repos.push({ id: r.id, fullName: r.full_name, defaultBranch: r.default_branch, private: r.private, topics: r.topics ?? [] });
+          repos.push({ id: r.id, fullName: r.full_name, defaultBranch: r.default_branch, private: r.private, topics: r.topics ?? [], description: r.description ?? null, language: r.language ?? null });
         }
         if (data.repositories.length < 100) break;
       }

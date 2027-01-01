@@ -76,7 +76,7 @@ describe("shared bot", () => {
     expect(res.body.telegram.startLink).toMatch(/^https:\/\/t\.me\/fixloop_shared_bot\?start=c[A-Za-z0-9_-]{16}$/);
     await user.agent.post("/api/integrations/telegram/shared").send({}).expect(409);
     const setup2 = await user.agent.get("/api/workspace/setup").expect(200);
-    expect(setup2.body.steps[0]).toMatchObject({ key: "telegram", state: "done", detail: "Using the Fixloop bot @fixloop_shared_bot" });
+    expect(setup2.body.steps[0]).toMatchObject({ key: "telegram", state: "done", detail: "Customers reach you through @fixloop_shared_bot on Telegram" });
 
     // Its token can't be connected as someone's "own" bot.
     const other = await signup(app, "sb2");

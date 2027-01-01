@@ -362,20 +362,20 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ---
 
-> Added 2027-01-01: easy setup for non-technical teams. Design in [Easy-Setup-Plan.md](Easy-Setup-Plan.md) (§ numbers in this part point there). All four decisions in its §8 are accepted. Built in order on `feat/roadmap`, committed and pushed after each phase.
+> Added 2027-01-01: easy setup for non-technical teams. Design in [Easy-Setup-Plan.md](Easy-Setup-Plan.md) (§ numbers in this part point there). All four decisions in its §8 are accepted. Built in order on `feat/easy-setup`, committed and pushed after each phase.
 
 ## Phase 21: Quick wins (§7 phase 1)
 
-- [ ] Setup as a wizard: one step per screen, a progress bar, one main button, "Why we need this" and "Show developer details" on each step
-- [ ] Plain words on the default screens (glossary §6); technical words only under "developer details"
-- [ ] "Add the helper file to GitHub" button: opens GitHub's new-file page with the workflow filled in (`?filename=&value=`); the step ticks itself when the file appears. Check GitHub's URL length limit
-- [ ] Automatic repository choice: turn on every repository the App can see, pick the main app (one repo, or name and language score), ask only on a tie
-- [ ] Picture guide on the GitHub App step: which account or organization to pick, and what "all repositories" vs "only select" means
-- [ ] Several repositories turned on: offer "Treat these as one product?" (a system, §4.3); hub mode stays under "Advanced"
-- [ ] Descriptions from GitHub's description and language; the first connection test writes a better one-line description from inside the runner (editable)
-- [ ] Automatic connection test when the helper file and a Claude secret are in place, with live plain-language progress
-- [ ] Readable errors: every connection-test failure becomes one sentence of what, one of why, and one button (§4.4)
-- [ ] Tests for the repo pick, the description update and the automatic test trigger
+- [x] Setup as a wizard: one step per screen, a progress bar, one main button, "Why we need this" and "Show developer details" on each step
+- [x] Plain words on the default screens (glossary §6); technical words only under "developer details"
+- [x] "Add the helper file to GitHub" button: opens GitHub's new-file page with the workflow filled in (`?filename=&value=`); the step ticks itself when the file appears. Check GitHub's URL length limit
+- [x] Automatic repository choice: turn on every repository the App can see, pick the main app (one repo, or name and language score), ask only on a tie
+- [x] Picture guide on the GitHub App step: which account or organization to pick, and what "all repositories" vs "only select" means
+- [x] Several repositories turned on: offer "Treat these as one product?" (a system, §4.3); hub mode stays under "Advanced"
+- [x] Descriptions from GitHub's description and language; the first connection test writes a better one-line description from inside the runner (editable)
+- [x] Automatic connection test when the helper file and a Claude secret are in place, with live plain-language progress
+- [x] Readable errors: every connection-test failure becomes one sentence of what, one of why, and one button (§4.4)
+- [x] Tests for the repo pick, the description update and the automatic test trigger
 
 ## Phase 22: Value without GitHub (§7 phase 2)
 

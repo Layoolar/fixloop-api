@@ -14,6 +14,14 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
   if (task.type === "connection_test") {
     // The workflow ran, so the file is there.
     await db.repository.update({ where: { id: task.repositoryId }, data: { workflowStatus: "present", lastCheckedAt: new Date() } });
+    // A description written in the runner replaces GitHub's, never one a person typed.
+    const description = typeof result.repo_description === "string" ? result.repo_description.trim().slice(0, 300) : "";
+    if (description) {
+      await db.repository.updateMany({
+        where: { id: task.repositoryId, OR: [{ descriptionSource: null }, { descriptionSource: { not: "user" } }] },
+        data: { description, descriptionSource: "runner" },
+      });
+    }
     return;
   }
   if (!task.issueId) return;
