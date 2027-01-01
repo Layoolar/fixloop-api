@@ -44,6 +44,13 @@ model Workspace {
   piiRedactCards      Boolean      @default(true)
   /// Mask email addresses and phone numbers in incoming messages (the agent then can't use them to find the customer).
   piiRedactContacts   Boolean      @default(false)
+  /// Public website or help center read into Knowledge (Easy-Setup-Plan §3 Level 1).
+  siteUrl             String?
+  /// idle | crawling | done | failed
+  siteStatus          String?
+  siteCrawledAt       DateTime?
+  sitePages           Int?
+  siteError           String?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
@@ -84,11 +91,16 @@ model KnowledgeArticle {
   title       String
   body        String
   tags        String[]  @default([])
+  /// manual | website | file | faq
+  source      String    @default("manual")
+  /// The page it came from (website) or the file name (file).
+  sourceRef   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@index([workspaceId, source])
 }
 
 /// Steps to follow first for one kind of issue ("failed payout: check payouts, provider status, webhook log").
@@ -774,6 +786,10 @@ model DraftReply {
   kind               DraftKind   @default(reply)
   /// What the machine wrote, to learn from the team's edits.
   originalBody       String?
+  /// Who wrote it: "investigation" (GitHub), "quick" (from Knowledge, on our side) or null (a person / older rows).
+  origin             String?
+  /// A note for the team, never sent (e.g. "needs account data: connect your app").
+  teamNote           String?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -861,6 +877,8 @@ model SlackIntegration {
   botUserId        String
   botTokenEnc      String
   signingSecretEnc String
+  /// Installed through Chattaloop's own Slack app ("Add to Slack"); its signing secret is the server's.
+  shared           Boolean           @default(false)
   status           IntegrationStatus @default(active)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt

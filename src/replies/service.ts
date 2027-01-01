@@ -6,6 +6,7 @@ import { logger } from "../lib/logger.js";
 import type { AppDeps } from "../deps.js";
 import { CHANNEL_INCLUDE, ChannelError, channelActive, channelName, isHelpdesk, replyTarget, sendText } from "../channels/send.js";
 import { resolutionText } from "../issues/knowledge.js";
+import { PRODUCT } from "../product.js";
 
 // Draft replies (Plan §5.2 steps 6-7). Nothing reaches the end user without a human approving it.
 
@@ -54,7 +55,7 @@ export async function helpdeskNote(deps: Pick<AppDeps, "db" | "config">, draft: 
   const result = (task?.result ?? {}) as { diagnosis?: unknown; facts?: unknown };
   const facts = Array.isArray(result.facts) ? (result.facts as Array<{ statement?: unknown }>).map((f) => f.statement).filter((s): s is string => typeof s === "string") : [];
   const parts = [
-    draft.kind === "fixed_notice" ? "Fixloop: the fix is live. Suggested message to the customer:" : "Fixloop findings (private note, the customer does not see this)",
+    draft.kind === "fixed_notice" ? `${PRODUCT.name}: the fix is live. Suggested message to the customer:` : `${PRODUCT.name} findings (private note, the customer does not see this)`,
   ];
   if (draft.kind !== "fixed_notice") {
     if (typeof result.diagnosis === "string" && result.diagnosis.trim()) parts.push(result.diagnosis.trim());
@@ -62,7 +63,7 @@ export async function helpdeskNote(deps: Pick<AppDeps, "db" | "config">, draft: 
     parts.push("Suggested reply (send it from here if it looks right):");
   }
   parts.push(draft.body.trim());
-  parts.push(`Open in Fixloop: ${deps.config.PUBLIC_APP_URL}/issues/${draft.issueId}`);
+  parts.push(`Open in ${PRODUCT.name}: ${deps.config.PUBLIC_APP_URL}/issues/${draft.issueId}`);
   return parts.join("\n\n");
 }
 
@@ -161,6 +162,10 @@ export function serializeDraft(d: DraftReply) {
     body: d.body,
     /** The team changed what the machine wrote. */
     edited: d.originalBody !== null && d.originalBody !== d.body,
+    /** "investigation" (GitHub), "quick" (from Knowledge) or null (a person). */
+    origin: d.origin,
+    /** For the team only, never sent. */
+    teamNote: d.teamNote,
     status: d.status,
     approvedByUserId: d.approvedByUserId,
     sendError: d.sendError,

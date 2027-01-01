@@ -242,7 +242,7 @@ describe("team group", () => {
     expect((await db.draftReply.findUniqueOrThrow({ where: { id: draft.id } })).status).toBe("draft");
 
     await s.user.agent.post(`/api/drafts/${draft.id}/approve`).expect(200);
-    expect(s.telegram.edits.at(-1)).toMatchObject({ messageId: card.messageId, text: expect.stringContaining("Sent by Sam in Fixloop.") });
+    expect(s.telegram.edits.at(-1)).toMatchObject({ messageId: card.messageId, text: expect.stringContaining("Sent by Sam in Chattaloop.") });
 
     // Unlink.
     await s.user.agent.delete("/api/integrations/telegram/me-link").expect(200);

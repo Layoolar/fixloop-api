@@ -6,14 +6,16 @@ import { pickHome } from "./auto.js";
 export type StepState = "done" | "todo" | "action_needed";
 
 export interface SetupStep {
-  key: "telegram" | "github" | "repositories" | "workflow" | "connection_test";
+  key: "telegram" | "knowledge" | "try_it" | "github" | "repositories" | "workflow" | "connection_test";
+  /** 1 = start answering (no GitHub), 2 = connect your app (Easy-Setup-Plan §3). */
+  level: 1 | 2;
   state: StepState;
   /** Where things stand, in plain words. */
   detail: string;
   /** Why it isn't done yet, in one plain sentence (problems only). */
   why?: string;
   /** The one button to show. */
-  action?: HelpAction | "connect_channel" | "install_github" | "choose_home" | "run_test";
+  action?: HelpAction | "connect_channel" | "add_knowledge" | "test_message" | "install_github" | "choose_home" | "run_test";
   /** Developer details: the exact technical fix. */
   fix?: string;
   copy?: string;
@@ -28,7 +30,18 @@ type Check = { name: string; ok: boolean; detail: string };
  * separately, so progress is "saved" by construction and can't drift from reality.
  * Wording follows Easy-Setup-Plan §6 (plain words; technical details only in `fix`).
  */
-export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps: SetupStep[]; complete: boolean }> {
+type Draft = Omit<SetupStep, "level">;
+const LEVEL: Record<SetupStep["key"], 1 | 2> = { telegram: 1, knowledge: 1, try_it: 1, github: 2, repositories: 2, workflow: 2, connection_test: 2 };
+
+export interface SetupStatus {
+  steps: SetupStep[];
+  /** Every step of both levels is done. */
+  complete: boolean;
+  /** Level 1 is done: customers can reach them and answers come from Knowledge. */
+  live: boolean;
+}
+
+export async function setupStatus(db: Db, workspaceId: string): Promise<SetupStatus> {
   const [telegram, installs, repos, otherChannels] = await Promise.all([
     db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.gitHubInstallation.findMany({ where: { workspaceId, status: { not: "removed" } } }),
@@ -43,7 +56,7 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
   const [slackActive, helpdeskActive, whatsappActive] = otherChannels;
   const enabled = repos.filter((r) => r.enabled);
   const home = enabled.find((r) => r.isInvestigationHome);
-  const steps: SetupStep[] = [];
+  const steps: Draft[] = [];
 
   const tgActive = telegram.find((t) => t.status === "active");
   const tgError = telegram.find((t) => t.status === "error");
@@ -66,6 +79,37 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
               fix: "The bot token was revoked or changed. Disconnect it and connect again with the current token from @BotFather.",
             }
           : { key: "telegram", state: "todo", detail: "Pick where your customers message you", action: "connect_channel", fix: "Use the shared bot, WhatsApp or Slack, or create your own bot with @BotFather (/newbot) and paste its token." },
+  );
+
+  const [articles, workspace, firstMessage] = await Promise.all([
+    db.knowledgeArticle.count({ where: { workspaceId } }),
+    db.workspace.findUnique({ where: { id: workspaceId }, select: { siteStatus: true, sitePages: true, siteError: true, siteUrl: true } }),
+    db.message.findFirst({ where: { workspaceId, direction: "inbound", conversation: { audience: "customer" } }, select: { id: true } }),
+  ]);
+  if (workspace?.siteStatus === "crawling") {
+    steps.push({ key: "knowledge", state: "todo", detail: "Reading your website… (up to 2 minutes)" });
+  } else if (articles > 0) {
+    steps.push({
+      key: "knowledge",
+      state: "done",
+      detail: `${PRODUCT.name} knows ${articles} article${articles === 1 ? "" : "s"} about your product${workspace?.siteStatus === "done" && workspace.sitePages ? ` (${workspace.sitePages} from your website)` : ""}`,
+    });
+  } else if (workspace?.siteStatus === "failed") {
+    steps.push({
+      key: "knowledge",
+      state: "action_needed",
+      detail: "We couldn't read your website",
+      why: workspace.siteError ?? undefined,
+      action: "add_knowledge",
+      fix: "Check the address opens in a browser without signing in, or upload files / type a few questions and answers instead.",
+    });
+  } else {
+    steps.push({ key: "knowledge", state: "todo", detail: `Teach ${PRODUCT.name} about your product`, action: "add_knowledge" });
+  }
+  steps.push(
+    firstMessage
+      ? { key: "try_it", state: "done", detail: "Your first customer message arrived" }
+      : { key: "try_it", state: "todo", detail: "Message yourself a test question", action: "test_message" },
   );
 
   const ghActive = installs.filter((i) => i.status === "active");
@@ -176,5 +220,7 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<{ steps:
     });
   }
 
-  return { steps, complete: steps.every((s) => s.state === "done") };
+  const out = steps.map((st) => ({ ...st, level: LEVEL[st.key] }));
+  const channel = out[0]!;
+  return { steps: out, complete: out.every((st) => st.state === "done"), live: channel.state === "done" && out.filter((st) => st.level === 1).every((st) => st.state === "done") };
 }

@@ -1,10 +1,9 @@
 import { Router } from "express";
 import type { AppDeps } from "../deps.js";
-import { decrypt } from "../lib/crypto.js";
 import { notFound, unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { verifySlackSignature } from "../integrations/slack/client.js";
-import { eventEnvelope, handleSlackInteraction, ingestSlackEvent } from "../integrations/slack/service.js";
+import { eventEnvelope, handleSlackInteraction, ingestSlackEvent, slackSigningSecret } from "../integrations/slack/service.js";
 import { ingestTicketSafe, webhookAuthentic, webhookTicketId } from "../integrations/helpdesk/service.js";
 import { afterIngest } from "../integrations/telegram/team.js";
 import { verifyWhatsAppSignature } from "../integrations/whatsapp/client.js";
@@ -37,7 +36,7 @@ export function channelWebhookRoutes(deps: AppDeps): Router {
     const teamId = isInteraction ? (body.team as { id?: string } | undefined)?.id : (body.team_id as string | undefined);
     if (!teamId) throw notFound();
     const candidates = await db.slackIntegration.findMany({ where: { teamId: String(teamId).slice(0, 40), status: "active" } });
-    const integration = candidates.find((c) => verifySlackSignature(decrypt(c.signingSecretEnc), req.rawBody, req.get("x-slack-request-timestamp"), req.get("x-slack-signature")));
+    const integration = candidates.find((c) => verifySlackSignature(slackSigningSecret(deps.config, c), req.rawBody, req.get("x-slack-request-timestamp"), req.get("x-slack-signature")));
     if (!integration) throw unauthorized("Bad signature");
 
     if (isInteraction) {

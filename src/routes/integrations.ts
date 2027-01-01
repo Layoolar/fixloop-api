@@ -10,6 +10,7 @@ import { requireCan } from "../auth/roles.js";
 import { looksLikeBotToken, TelegramError } from "../integrations/telegram/client.js";
 import { groupLink, LINK_CODE_TTL_MS, newLinkCode, newStartCode, OWN_ALLOWED_UPDATES, OWN_WEBHOOK_VERSION, sharedBotInfo, startLink } from "../integrations/telegram/shared.js";
 import { newUserCode, USER_CODE_TTL_MS } from "../integrations/telegram/team.js";
+import { PRODUCT } from "../product.js";
 
 const connectBody = z.object({ botToken: z.string().trim().min(1).max(200) }).strict();
 const groupLinkBody = z
@@ -71,7 +72,7 @@ export function integrationRoutes(deps: AppDeps): Router {
       throw err;
     }
     const shared = await sharedBotInfo(telegram, config).catch(() => null);
-    if (shared && shared.id === bot.id) throw badRequest("That's the Fixloop bot. Choose \"Use the Fixloop bot\" instead.", "is_shared_bot");
+    if (shared && shared.id === bot.id) throw badRequest(`That's the ${PRODUCT.name} bot. Choose "Use the ${PRODUCT.name} bot" instead.`, "is_shared_bot");
 
     const secret = randomToken(32);
     const integration = await db.telegramIntegration.create({
@@ -111,7 +112,7 @@ export function integrationRoutes(deps: AppDeps): Router {
   r.post("/telegram/shared", async (req, res) => {
     const a = requireCan(req, "integrations");
     const bot = await sharedBotInfo(telegram, config).catch(() => null);
-    if (!bot) throw badRequest("The Fixloop bot isn't available on this server. Connect your own bot instead.", "shared_bot_unavailable");
+    if (!bot) throw badRequest(`The ${PRODUCT.name} bot isn't available on this server. Connect your own bot instead.`, "shared_bot_unavailable");
     const existing = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
     if (existing) throw conflict("A Telegram bot is already connected. Disconnect it first.", "already_connected");
     const integration = await db.telegramIntegration.create({

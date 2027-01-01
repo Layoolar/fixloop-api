@@ -31,6 +31,8 @@ const schema = z.object({
   // Optional: without it, triage uses keyword rules (src/triage/basic.ts).
   ANTHROPIC_API_KEY: z.string().default("").transform((s) => s.trim()),
   TRIAGE_MODEL: z.string().min(1).default("claude-haiku-5-5"),
+  // Quick answers from Knowledge (needs ANTHROPIC_API_KEY): the suggested reply a customer may read.
+  QUICK_ANSWER_MODEL: z.string().min(1).default("claude-opus-5-5"),
   // Optional: Fixloop's shared Telegram bot. Customers add it instead of creating their own.
   TELEGRAM_SHARED_BOT_TOKEN: z.string().default("").transform((s) => s.trim()),
   // Optional: Fixloop's own WhatsApp number on Meta's Cloud API (Roadmap §1). All four, or none.
@@ -44,6 +46,10 @@ const schema = z.object({
     .enum(["true", "false"])
     .default("true")
     .transform((s) => s === "true"),
+  // Optional: Chattaloop's own Slack app for one-click "Add to Slack". All three, or none.
+  SLACK_CLIENT_ID: z.string().default("").transform((s) => s.trim()),
+  SLACK_CLIENT_SECRET: z.string().default("").transform((s) => s.trim()),
+  SLACK_SIGNING_SECRET: z.string().default("").transform((s) => s.trim()),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
   GITHUB_APP_PRIVATE_KEY: z.string().default("").transform(normalizePem),
@@ -80,8 +86,15 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (wa !== 0 && wa !== 4) {
     throw new Error("Invalid configuration:\n  - WHATSAPP_*: set all four (ACCESS_TOKEN, APP_SECRET, PHONE_NUMBER_ID, VERIFY_TOKEN) or none");
   }
+  const sl = [cfg.SLACK_CLIENT_ID, cfg.SLACK_CLIENT_SECRET, cfg.SLACK_SIGNING_SECRET].filter(Boolean).length;
+  if (sl !== 0 && sl !== 3) {
+    throw new Error("Invalid configuration:\n  - SLACK_*: set all three (CLIENT_ID, CLIENT_SECRET, SIGNING_SECRET) or none");
+  }
   return cfg;
 }
+
+/** Chattaloop's own Slack app is set up on this server ("Add to Slack"). */
+export const slackOneClickEnabled = (c: Pick<Config, "SLACK_CLIENT_ID">) => c.SLACK_CLIENT_ID !== "";
 
 /** Fixloop's own WhatsApp number is set up on this server. */
 export const whatsappEnabled = (c: Pick<Config, "WHATSAPP_ACCESS_TOKEN">) => c.WHATSAPP_ACCESS_TOKEN !== "";

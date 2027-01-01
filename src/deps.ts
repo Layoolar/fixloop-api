@@ -10,6 +10,8 @@ import type { WhatsAppApi } from "./integrations/whatsapp/client.js";
 import type { BackgroundQueue } from "./jobs/queue.js";
 import type { RateLimiter } from "./lib/rate-limit.js";
 import type { OidcVerifier } from "./tasks/oidc.js";
+import type { CrawlIo } from "./knowledge/crawl.js";
+import type { QuickAnswerClient } from "./replies/quick.js";
 
 /**
  * Everything the app needs from the outside world. Tests pass fakes for external services.
@@ -34,6 +36,10 @@ export interface AppDeps {
   onTaskFinished?: (taskId: string) => void;
   /** Extra handling for verified GitHub webhook events (tasks already handle workflow_run). */
   onGitHubEvent?: (event: string, payload: Record<string, unknown>, installation: GitHubInstallation) => Promise<void>;
+  /** Network access for website import; tests pass a fake. Defaults to the real network. */
+  crawlIo?: CrawlIo;
+  /** Writes quick answers from Knowledge on our side; absent without a model key. */
+  quickAnswers?: QuickAnswerClient;
   /** Shared request counter; tests pass their own. */
   rateLimiter?: RateLimiter;
 }

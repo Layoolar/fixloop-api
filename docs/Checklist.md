@@ -379,15 +379,15 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 22: Value without GitHub (§7 phase 2)
 
-- [ ] Sign-up asks for the company name and uses it as the workspace name
-- [ ] Channel tiles on the first screen: WhatsApp (our number, support link and QR code), Telegram (shared bot by default; "Use my own bot" under "More options"), Slack, helpdesk (pick the tool, then at most 2 screens)
-- [ ] One-click "Add to Slack" with a Chattaloop Slack app (distributed app, OAuth install); the customer's own app from the manifest stays under "More options". Founder creates and submits the Slack app
-- [ ] Website import into Knowledge: crawl the public pages of a given address (same domain only, page and size limits, robots.txt respected), store as articles, re-crawl on demand
-- [ ] File import into Knowledge (PDF, Word, text) and typed FAQs
-- [ ] Quick answers from Knowledge: a draft written on our side from the customer's message plus the workspace's Knowledge only (what triage already sees); says when account data is needed and points to Level 2. In every plan
-- [ ] "Message yourself a test question": QR code and link to the workspace's channel; the inbox highlights the test issue and its draft
-- [ ] "You're live" screen with the support link, then the Level 2 banner
-- [ ] Tests: crawl limits and same-domain rule, quick answers never see other workspaces' Knowledge, drafts still need approval
+- [x] Sign-up asks for the company name and uses it as the workspace name
+- [x] Channel tiles on the first screen: WhatsApp (our number, support link and QR code), Telegram (shared bot by default; "Use my own bot" under "More options"), Slack, helpdesk (pick the tool, then at most 2 screens)
+- [x] One-click "Add to Slack" with a Chattaloop Slack app (distributed app, OAuth install); the customer's own app from the manifest stays under "More options". Founder creates and submits the Slack app (steps in [Slack-App.md](Slack-App.md))
+- [x] Website import into Knowledge: crawl the public pages of a given address (same domain only, page and size limits, robots.txt respected), store as articles, re-crawl on demand
+- [x] File import into Knowledge (PDF, Word, text) and typed FAQs
+- [x] Quick answers from Knowledge: a draft written on our side from the customer's message plus the workspace's Knowledge only (what triage already sees); says when account data is needed and points to Level 2. In every plan
+- [x] "Message yourself a test question": QR code and link to the workspace's channel; the inbox highlights the test issue and its draft
+- [x] "You're live" screen with the support link, then the Level 2 banner
+- [x] Tests: crawl limits and same-domain rule, quick answers never see other workspaces' Knowledge, drafts still need approval
 
 ## Phase 23: Hand-off (§7 phase 3)
 

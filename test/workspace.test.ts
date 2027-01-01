@@ -19,8 +19,12 @@ describe("setup status", () => {
 
     let s = await get();
     expect(s.complete).toBe(false);
-    expect(stepState(s.steps)).toEqual({ telegram: "todo", github: "todo", repositories: "todo", workflow: "todo", connection_test: "todo" });
+    expect(s.live).toBe(false);
+    expect(stepState(s.steps)).toEqual({ telegram: "todo", knowledge: "todo", try_it: "todo", github: "todo", repositories: "todo", workflow: "todo", connection_test: "todo" });
+    expect(s.steps.map((x: { level: number }) => x.level)).toEqual([1, 1, 1, 2, 2, 2, 2]);
     expect(step(s, "telegram")).toMatchObject({ action: "connect_channel" });
+    expect(step(s, "knowledge")).toMatchObject({ action: "add_knowledge" });
+    expect(step(s, "try_it")).toMatchObject({ action: "test_message" });
     expect(step(s, "github")).toMatchObject({ action: "install_github" });
 
     // Connecting GitHub picks the main app by itself (acme/api over acme/web) and takes GitHub's descriptions.
@@ -69,6 +73,16 @@ describe("setup status", () => {
     expect(await db.repository.findUniqueOrThrow({ where: { id: repo.id } })).toMatchObject({ description: "Takes orders and payments for the shop.", descriptionSource: "runner" });
     s = await get();
     expect(step(s, "connection_test").detail).toContain("isn't connected yet (optional)");
+    // Level 2 is done, but Level 1 still needs Knowledge and a first message.
+    expect(s.complete).toBe(false);
+    expect(s.live).toBe(false);
+    await user.agent.post("/api/knowledge/faqs").send({ question: "How long is delivery?", answer: "Two days." }).expect(201);
+    const integ = await db.telegramIntegration.findFirstOrThrow({ where: { workspaceId: user.workspaceId } });
+    const conv = await db.conversation.create({ data: { workspaceId: user.workspaceId, integrationId: integ.id, externalChatId: "77", endUserName: "Ada", endUserRef: "77" } });
+    await db.message.create({ data: { workspaceId: user.workspaceId, conversationId: conv.id, senderRef: "77", senderName: "Ada", direction: "inbound", text: "Hi", sentAt: new Date(), idempotencyKey: "setup-first", externalMessageId: "1" } });
+    s = await get();
+    expect(stepState(s.steps)).toMatchObject({ knowledge: "done", try_it: "done" });
+    expect(s.live).toBe(true);
     expect(s.complete).toBe(true);
   });
 

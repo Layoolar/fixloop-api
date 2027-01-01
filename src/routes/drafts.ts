@@ -6,6 +6,7 @@ import { requireCan } from "../auth/roles.js";
 import { approveAndSend, discardDraft, editDraft, MAX_REPLY_CHARS, serializeDraft } from "../replies/service.js";
 import { syncDraftCards } from "../integrations/telegram/team.js";
 import { logger } from "../lib/logger.js";
+import { PRODUCT } from "../product.js";
 
 const patchBody = z.object({ body: z.string().trim().min(1).max(MAX_REPLY_CHARS) }).strict();
 
@@ -33,14 +34,14 @@ export function draftRoutes(deps: AppDeps): Router {
   r.post("/:id/approve", async (req, res) => {
     const a = requireCan(req, "reply");
     const draft = await approveAndSend(deps, a.workspaceId, String(req.params.id), a.userId);
-    if (draft.status === "sent") await sync(draft.id, (n) => `Sent by ${n} in Fixloop.`, a.userId);
+    if (draft.status === "sent") await sync(draft.id, (n) => `Sent by ${n} in ${PRODUCT.name}.`, a.userId);
     res.status(draft.status === "sent" ? 200 : 502).json({ draft: serializeDraft(draft) });
   });
 
   r.post("/:id/discard", async (req, res) => {
     const a = requireCan(req, "reply");
     const draft = await discardDraft(db, a.workspaceId, String(req.params.id), a.userId);
-    await sync(draft.id, (n) => `Discarded by ${n} in Fixloop.`, a.userId);
+    await sync(draft.id, (n) => `Discarded by ${n} in ${PRODUCT.name}.`, a.userId);
     res.json({ draft: serializeDraft(draft) });
   });
 

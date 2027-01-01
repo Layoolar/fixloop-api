@@ -8,6 +8,8 @@ import { HttpError } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { approveAndSend, discardDraft, editDraft, MAX_REPLY_CHARS } from "../../replies/service.js";
 import { syncDraftCards } from "../telegram/team.js";
+import { decrypt } from "../../lib/crypto.js";
+import { PRODUCT } from "../../product.js";
 
 // Slack Connect (Brainstorm §8, step 8): the customer's own Slack app, made from Fixloop's
 // manifest. Client channels (often shared with the client's Slack) work like Telegram client
@@ -28,7 +30,7 @@ export const SLACK_SCOPES = [
 ];
 
 /** The app manifest the customer pastes into api.slack.com/apps ("From a manifest"). */
-export function slackManifest(config: AppDeps["config"], name = "Fixloop") {
+export function slackManifest(config: AppDeps["config"], name: string = PRODUCT.name) {
   const url = `${config.PUBLIC_API_URL}/api/webhooks/slack`;
   return {
     display_information: { name, description: "Support issues, findings and draft replies" },
@@ -43,6 +45,25 @@ export function slackManifest(config: AppDeps["config"], name = "Fixloop") {
     },
   };
 }
+
+/** Where Slack sends people back after "Add to Slack". */
+export const slackRedirectUri = (config: AppDeps["config"]) => `${config.PUBLIC_API_URL}/api/connections/slack/callback`;
+
+/** Manifest for Chattaloop's own, distributed Slack app (the founder creates it once; see docs/Slack-App.md). */
+export function sharedSlackManifest(config: AppDeps["config"], name = PRODUCT.name) {
+  const m = slackManifest(config, name);
+  return { ...m, oauth_config: { ...m.oauth_config, redirect_urls: [slackRedirectUri(config)] } };
+}
+
+/** The "Add to Slack" link for one workspace and user; the state is signed and expires. */
+export function slackInstallUrl(config: AppDeps["config"], state: string) {
+  const q = new URLSearchParams({ client_id: config.SLACK_CLIENT_ID, scope: SLACK_SCOPES.join(","), redirect_uri: slackRedirectUri(config), state });
+  return `https://slack.com/oauth/v2/authorize?${q.toString()}`;
+}
+
+/** The secret that proves a Slack request: the server's for the shared app, the customer's for their own. */
+export const slackSigningSecret = (config: AppDeps["config"], row: Pick<SlackIntegration, "shared" | "signingSecretEnc">) =>
+  row.shared ? config.SLACK_SIGNING_SECRET : decrypt(row.signingSecretEnc);
 
 const messageEvent = z.object({
   type: z.literal("message"),
@@ -124,7 +145,7 @@ async function teammate(deps: Deps, integration: SlackIntegration, slackUserId: 
   return user && m ? { userId: user.id, role: m.role, name: user.name ?? info.name ?? "a teammate" } : null;
 }
 
-const NOT_MEMBER = "Only Fixloop members can do this. Your Slack email must match your Fixloop login.";
+const NOT_MEMBER = `Only ${PRODUCT.name} members can do this. Your Slack email must match your ${PRODUCT.name} login.`;
 
 const interactionSchema = z.object({
   type: z.string(),
@@ -196,7 +217,7 @@ export async function handleSlackInteraction(deps: Deps, integration: SlackInteg
     if (action === "a") {
       const out = await approveAndSend(deps, integration.workspaceId, draftId, who.userId);
       if (out.status === "sent") await syncDraftCards(deps, draftId, `Sent by ${who.name}.`);
-      else await tell(`Could not send: ${out.sendError ?? "unknown error"}. Try again or open Fixloop.`);
+      else await tell(`Could not send: ${out.sendError ?? "unknown error"}. Try again or open ${PRODUCT.name}.`);
     } else if (action === "d") {
       await discardDraft(deps.db, integration.workspaceId, draftId, who.userId);
       await syncDraftCards(deps, draftId, `Discarded by ${who.name}.`);

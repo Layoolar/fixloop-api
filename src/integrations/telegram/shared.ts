@@ -10,6 +10,7 @@ import { logger } from "../../lib/logger.js";
 import type { TelegramApi, TelegramBotInfo } from "./client.js";
 import { ingestTelegramUpdate, type IngestResult, type TelegramUpdate } from "./ingest.js";
 import { afterIngest, handleCallback, handleTeamReply, linkTelegramUser, userLinkReply } from "./team.js";
+import { PRODUCT } from "../../product.js";
 
 // Fixloop's shared bot: one Telegram bot that many workspaces use, so customers never visit
 // BotFather. Telegram sends every update to one webhook; a route table says which workspace
@@ -172,7 +173,7 @@ export function linkReply(outcome: LinkOutcome): string {
   }
   return outcome.reason === "taken"
     ? "This group is already connected to another support team. Remove the bot from the group and add it again to switch."
-    : "That link expired or was already used. Ask for a new one in Fixloop.";
+    : `That link expired or was already used. Ask for a new one in ${PRODUCT.name}.`;
 }
 
 type InviteOutcome = { ok: true; workspaceName: string; clientName: string } | { ok: false };

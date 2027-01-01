@@ -1,10 +1,12 @@
-import { Router } from "express";
+import express, { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
-import { notFound } from "../lib/errors.js";
+import { badRequest, HttpError, notFound } from "../lib/errors.js";
+import { CrawlError, realCrawlIo } from "../knowledge/crawl.js";
+import { FILE_MAX_BYTES, ImportError, importFile, startSiteImport } from "../knowledge/import.js";
 import { CATEGORIES } from "../triage/schema.js";
 import { SAVED_MINUTES, workspaceMetrics } from "../workspace/metrics.js";
 
@@ -92,6 +94,69 @@ export function knowledgeRoutes(deps: AppDeps): Router {
     if (!gone.count) throw notFound("Playbook not found");
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "playbook.deleted", targetType: "playbook", targetId: String(req.params.id) });
     res.json({ ok: true });
+  });
+
+  // ---- Import: website, files and FAQs (Easy-Setup-Plan §3 Level 1, step 3) ----
+
+  const siteView = (w: { siteUrl: string | null; siteStatus: string | null; siteCrawledAt: Date | null; sitePages: number | null; siteError: string | null }) => ({
+    url: w.siteUrl,
+    status: w.siteStatus ?? "idle",
+    crawledAt: w.siteCrawledAt,
+    pages: w.sitePages,
+    error: w.siteError,
+  });
+
+  r.get("/site", async (req, res) => {
+    const a = auth(req);
+    const w = await db.workspace.findUniqueOrThrow({ where: { id: a.workspaceId } });
+    res.json({ site: siteView(w) });
+  });
+
+  // Reads the public pages of a website into Knowledge; again later to refresh them.
+  r.post("/site", async (req, res) => {
+    const a = requireCan(req, "knowledge");
+    const { url } = z.object({ url: z.string().trim().min(3).max(500) }).strict().parse(req.body);
+    let started: string;
+    try {
+      started = await startSiteImport({ db, queue: deps.queue, crawlIo: deps.crawlIo ?? realCrawlIo }, a.workspaceId, a.userId, url);
+    } catch (err) {
+      if (err instanceof CrawlError) throw badRequest(err.message, err.code);
+      if (err instanceof ImportError) throw new HttpError(409, err.code, err.message);
+      throw err;
+    }
+    res.status(202).json({ site: siteView({ siteUrl: started, siteStatus: "crawling", siteCrawledAt: new Date(), sitePages: null, siteError: null }) });
+  });
+
+  // A PDF, Word or text file sent as the raw body; its name is in the query.
+  r.post(
+    "/files",
+    // Role first, so a viewer's upload isn't even read.
+    (req, _res, next) => {
+      requireCan(req, "knowledge");
+      next();
+    },
+    express.raw({ type: () => true, limit: FILE_MAX_BYTES }),
+    async (req, res) => {
+    const a = requireCan(req, "knowledge");
+    const { name } = z.object({ name: z.string().trim().min(1).max(200) }).parse(req.query);
+    const data = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+    try {
+      const articles = await importFile(db, a.workspaceId, a.userId, name, req.get("content-type") ?? undefined, data);
+      res.status(201).json({ articles: articles.map((x) => ({ id: x.id, title: x.title })) });
+    } catch (err) {
+      if (err instanceof ImportError) throw badRequest(err.message, err.code);
+      throw err;
+    }
+  },
+  );
+
+  // A typed question and answer.
+  r.post("/faqs", async (req, res) => {
+    const a = requireCan(req, "knowledge");
+    const body = z.object({ question: z.string().trim().min(3).max(200), answer: z.string().trim().min(1).max(5000) }).strict().parse(req.body);
+    const article = await db.knowledgeArticle.create({ data: { workspaceId: a.workspaceId, title: body.question, body: body.answer, source: "faq", tags: ["faq"] } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "knowledge.created", targetType: "knowledge", targetId: article.id, metadata: { source: "faq" } });
+    res.status(201).json({ article });
   });
 
   // How the team edited the agent's drafts: what the next investigations learn from (same-client rule applies there).

@@ -17,6 +17,7 @@ import { sweepTasks } from "./tasks/service.js";
 import { createBasicTriageClient } from "./triage/basic.js";
 import { createAnthropicTriageClient } from "./triage/client.js";
 import { TriageScheduler } from "./triage/service.js";
+import { createAnthropicQuickAnswerClient, writeQuickAnswer } from "./replies/quick.js";
 
 /** Wires real clients together for the running server. Tests build their own deps with fakes. */
 export function buildDeps(config: Config): AppDeps {
@@ -39,6 +40,8 @@ export function buildDeps(config: Config): AppDeps {
     trackers: createTrackerClient(),
     github,
     oidc: createOidcVerifier({ audience: config.OIDC_AUDIENCE }),
+    // Quick answers run on our model; without a key there are none (investigations still draft).
+    quickAnswers: config.ANTHROPIC_API_KEY ? createAnthropicQuickAnswerClient({ apiKey: config.ANTHROPIC_API_KEY, model: config.QUICK_ANSWER_MODEL }) : undefined,
   };
 
   const triage = new TriageScheduler(
@@ -52,6 +55,8 @@ export function buildDeps(config: Config): AppDeps {
       // Another report of an open problem joins that issue instead of starting a second investigation.
       if (outcome.status === "ok" && (await joinIfDuplicate(deps, issueId))) return;
       await autoInvestigate(db, github, issueId, outcome);
+      // No investigation running (no app connected, or not needed): answer from Knowledge.
+      await writeQuickAnswer(deps, issueId, outcome);
     },
   );
   deps.triage = triage;

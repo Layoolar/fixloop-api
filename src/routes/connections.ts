@@ -3,18 +3,19 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
-import { requireCan } from "../auth/roles.js";
+import { can, requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
-import { encrypt, randomToken, sha256 } from "../lib/crypto.js";
+import { encrypt, randomToken, sha256, signState, verifyState } from "../lib/crypto.js";
+import { logger } from "../lib/logger.js";
 import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { slackToken } from "../channels/send.js";
 import { SlackError } from "../integrations/slack/client.js";
-import { SLACK_SCOPES, slackManifest } from "../integrations/slack/service.js";
+import { SLACK_SCOPES, slackInstallUrl, slackManifest, slackRedirectUri } from "../integrations/slack/service.js";
 import { HELPDESK_LABEL, HelpdeskError } from "../integrations/helpdesk/client.js";
 import { credsFor, helpdeskSetup } from "../integrations/helpdesk/service.js";
 import { TRACKER_LABEL, TrackerError } from "../integrations/trackers/client.js";
 import { enableWhatsApp, sharedNumber, supportLink } from "../integrations/whatsapp/service.js";
-import { whatsappEnabled } from "../config.js";
+import { slackOneClickEnabled, whatsappEnabled } from "../config.js";
 
 // Step 8 channels and tools (Brainstorm §8): Slack, helpdesks, issue trackers, and WhatsApp on
 // Fixloop's own number (Roadmap §1). Secrets are stored encrypted and never returned.
@@ -48,7 +49,42 @@ const trackerBody = z
 export function connectionRoutes(deps: AppDeps): Router {
   const r = Router();
   const { db, config } = deps;
+
+  // "Add to Slack" comes back here in the browser. The signed state (workspace + user, 10 minutes)
+  // says who started it; the person must still be a member allowed to manage integrations.
+  r.get("/slack/callback", async (req, res) => {
+    const back = (params: Record<string, string>) => res.redirect(`${config.PUBLIC_APP_URL}/setup?${new URLSearchParams(params).toString()}`);
+    const q = z.object({ code: z.string().min(1).max(500).optional(), state: z.string().min(1).max(1000).optional(), error: z.string().max(100).optional() }).safeParse(req.query);
+    if (!q.success || !q.data.state) return back({ slack: "error", reason: "bad_request" });
+    if (q.data.error) return back({ slack: "error", reason: q.data.error === "access_denied" ? "cancelled" : "slack_error" });
+    const state = verifyState<{ w: string; u: string; k: string }>(q.data.state);
+    if (!state || state.k !== "slack" || !q.data.code || !slackOneClickEnabled(config)) return back({ slack: "error", reason: "state_invalid" });
+    const member = await db.membership.findFirst({ where: { workspaceId: state.w, userId: state.u } });
+    if (!member || !can(member.role, "integrations")) return back({ slack: "error", reason: "not_allowed" });
+    try {
+      const got = await deps.slack.oauthAccess({ clientId: config.SLACK_CLIENT_ID, clientSecret: config.SLACK_CLIENT_SECRET, code: q.data.code, redirectUri: slackRedirectUri(config) });
+      const data = { teamName: got.teamName, botUserId: got.botUserId, botTokenEnc: encrypt(got.botToken), signingSecretEnc: "", shared: true, status: "active" as const };
+      const row = await db.slackIntegration.upsert({
+        where: { workspaceId_teamId: { workspaceId: state.w, teamId: got.teamId } },
+        create: { workspaceId: state.w, teamId: got.teamId, ...data },
+        update: data,
+      });
+      await audit(db, { workspaceId: state.w, actorType: "user", actorId: state.u, action: "slack.connected", targetType: "slack", targetId: row.id, metadata: { team: got.teamName, oneClick: true } });
+      return back({ slack: "connected" });
+    } catch (err) {
+      logger.warn({ err: { message: (err as Error).message } }, "slack oauth failed");
+      return back({ slack: "error", reason: "slack_error" });
+    }
+  });
+
   r.use(requireAuth(db));
+
+  // The "Add to Slack" link (Chattaloop's own Slack app), when this server has one.
+  r.post("/slack/install", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    if (!slackOneClickEnabled(config)) throw new HttpError(409, "slack_one_click_unavailable", "One-click Slack isn't set up on this server. Connect your own Slack app instead.");
+    res.json({ url: slackInstallUrl(config, signState({ w: a.workspaceId, u: a.userId, k: "slack" }, 600)) });
+  });
 
   r.get("/", async (req, res) => {
     const a = auth(req);
@@ -59,8 +95,9 @@ export function connectionRoutes(deps: AppDeps): Router {
       whatsappView(a.workspaceId),
     ]);
     res.json({
-      slack: slack.map((s) => ({ id: s.id, teamId: s.teamId, teamName: s.teamName, status: s.status, createdAt: s.createdAt })),
+      slack: slack.map((s) => ({ id: s.id, teamId: s.teamId, teamName: s.teamName, status: s.status, shared: s.shared, createdAt: s.createdAt })),
       slackManifest: slackManifest(config),
+      slackOneClick: slackOneClickEnabled(config),
       slackScopes: SLACK_SCOPES,
       helpdesks: helpdesks.map((h) => ({
         id: h.id,
@@ -136,7 +173,7 @@ export function connectionRoutes(deps: AppDeps): Router {
       if (err instanceof SlackError) throw new HttpError(400, "slack_rejected", err.message);
       throw err;
     }
-    const data = { teamName: info.teamName, botUserId: info.botUserId, botTokenEnc: encrypt(body.botToken), signingSecretEnc: encrypt(body.signingSecret), status: "active" as const };
+    const data = { teamName: info.teamName, botUserId: info.botUserId, botTokenEnc: encrypt(body.botToken), signingSecretEnc: encrypt(body.signingSecret), shared: false, status: "active" as const };
     const row = await db.slackIntegration.upsert({
       where: { workspaceId_teamId: { workspaceId: a.workspaceId, teamId: info.teamId } },
       create: { workspaceId: a.workspaceId, teamId: info.teamId, ...data },

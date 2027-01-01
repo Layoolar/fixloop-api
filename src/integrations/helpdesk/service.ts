@@ -7,6 +7,7 @@ import { helpdeskConn } from "../../channels/send.js";
 import { safeEqual, sha256 } from "../../lib/crypto.js";
 import { logger } from "../../lib/logger.js";
 import { HELPDESK_LABEL, type HelpdeskCreds } from "./client.js";
+import { PRODUCT } from "../../product.js";
 
 type Deps = Pick<AppDeps, "db" | "helpdesk" | "whatsapp">;
 
@@ -33,7 +34,7 @@ export function helpdeskSetup(kind: HelpdeskConnection["kind"], url: string): { 
       return {
         steps: [
           `Developer Hub, your app, Webhooks: endpoint ${url}, topics conversation.user.created and conversation.user.replied.`,
-          "Fixloop checks each delivery with your app's client secret (Basic information page), which you gave when connecting.",
+          `${PRODUCT.name} checks each delivery with your app's client secret (Basic information page), which you gave when connecting.`,
         ],
         payload: null,
       };

@@ -156,6 +156,12 @@ export class FakeSlack implements SlackApi {
   ];
   users = new Map<string, { name: string | null; email: string | null; isBot: boolean }>();
   private seq = 1000;
+  oauthCalls: Array<{ code: string; redirectUri: string }> = [];
+  async oauthAccess(opts: { clientId: string; clientSecret: string; code: string; redirectUri: string }) {
+    this.oauthCalls.push({ code: opts.code, redirectUri: opts.redirectUri });
+    if (opts.code !== "good-code") throw new SlackError("Slack refused the request (invalid_code)", "invalid_code");
+    return { botToken: VALID_SLACK_TOKEN, botUserId: "U_BOT", teamId: "T_ONECLICK", teamName: "One Click Shop" };
+  }
   async authTest(token: string) {
     if (token !== VALID_SLACK_TOKEN) throw new SlackError("Slack refused the request (invalid_auth)", "invalid_auth");
     return { teamId: "T_DEMO", teamName: "Demo Shop", botUserId: "U_BOT" };
