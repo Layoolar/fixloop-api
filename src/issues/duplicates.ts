@@ -94,6 +94,10 @@ export async function joinIfDuplicate(deps: Pick<AppDeps, "db" | "telegram" | "s
   try {
     const primary = await findDuplicate(deps.db, issueId);
     if (!primary) return false;
+    // Shop customers ask the same things about different orders ("where is my order?"): each needs
+    // their own answer. Only reports of something broken are joined.
+    const issue = await deps.db.issue.findUniqueOrThrow({ where: { id: issueId }, select: { category: true, workspaceId: true } });
+    if (!["bug", "incident"].includes(issue.category ?? "") && (await deps.db.shopConnection.count({ where: { workspaceId: issue.workspaceId, status: { not: "removed" } } }))) return false;
     const reporters = await joinIssue(deps.db, issueId, primary.id, { type: "system" });
     await postNotice(
       deps,

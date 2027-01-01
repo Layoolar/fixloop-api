@@ -43,6 +43,8 @@ Short list. Details in [Deploy.md](Deploy.md).
 - `api.chattaloop.com` and `chattaloop.com` must be live with HTTPS: the plugin has both addresses built in
 - Let the API server make outgoing HTTPS calls (it calls shops directly)
 - On each shop, WordPress background jobs (WP-Cron) must work, or products and pages don't sync
+- Order lookups and suggested answers need `ANTHROPIC_API_KEY` on the API server (the same key as quick answers)
+- If a shop uses a firewall or security plugin, let it accept calls to `/wp-json/chattaloop/v1/`
 
 ## Business
 - Real prices on the landing page (they're placeholders today)

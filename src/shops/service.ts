@@ -98,7 +98,7 @@ export async function deleteOldShopNonces(db: Db, now = Date.now()): Promise<num
 
 // ---- Calls to the plugin ----
 
-export type ShopEndpoint = "ping" | "disconnect" | "sync";
+export type ShopEndpoint = "ping" | "disconnect" | "sync" | "find-order" | "product-availability";
 export type ShopCall<T> = { ok: true; data: T } | { ok: false; reason: "unreachable" | "refused" | "rate_limited" | "bad_answer"; message: string };
 
 /** One signed POST to the shop's plugin. Only ever the address saved when this workspace connected it. */

@@ -475,10 +475,10 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 31: Order lookups in answers (§4.4–4.5, §5)
 
-- [ ] Plugin endpoints `find_order` (order number + matching billing email or phone) and `product_availability`; smallest useful data; rate limit; owner-visible lookup log
-- [ ] Quick answers gain the tools through Claude tool use; tool results treated as untrusted data; asks for order number and email when missing
-- [ ] WhatsApp sender's phone matching the billing phone counts as ownership
-- [ ] Tests: no data without a match, no address or payment fields, drafts still need approval
+- [x] Plugin endpoints `find_order` (order number + matching billing email or phone) and `product_availability`; smallest useful data; rate limit; owner-visible lookup log
+- [x] Quick answers gain the tools through Claude tool use; tool results treated as untrusted data; asks for order number and email when missing
+- [x] WhatsApp sender's phone matching the billing phone counts as ownership
+- [x] Tests: no data without a match, no address or payment fields, drafts still need approval
 
 ## Phase 32: Website chat box (§4.6)
 
