@@ -461,11 +461,11 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 29: Plugin basics and connect (§3, §4.1–4.2)
 
-- [ ] New repo `fixloop-wordpress`: plugin skeleton (GPL, PHP 7.4+), Chattaloop menu and settings page, HPOS compatibility declared
-- [ ] Connect flow: "Connect to Chattaloop" → approve on chattaloop.com → per-shop secret shared; API stores it encrypted; disconnect on both sides
-- [ ] Signed calls both ways (HMAC, timestamp, one-time number); HTTPS only
-- [ ] API: shop connection model, SSRF guard for calls to shops (fixed address, private IPs blocked after DNS, path prefix, timeouts, size limits)
-- [ ] Tests: plugin (PHPUnit + Brain Monkey) and API (signature, replay refused, SSRF guard, tenant isolation)
+- [x] New repo `fixloop-wordpress`: plugin skeleton (GPL, PHP 7.4+), Chattaloop menu and settings page, HPOS compatibility declared
+- [x] Connect flow: "Connect to Chattaloop" → approve on chattaloop.com → per-shop secret shared; API stores it encrypted; disconnect on both sides
+- [x] Signed calls both ways (HMAC, timestamp, one-time number); HTTPS only
+- [x] API: shop connection model, SSRF guard for calls to shops (fixed address, private IPs blocked after DNS, path prefix, timeouts, size limits)
+- [x] Tests: plugin (PHPUnit + Brain Monkey) and API (signature, replay refused, SSRF guard, tenant isolation)
 
 ## Phase 30: Products and pages into Knowledge (§4.3)
 

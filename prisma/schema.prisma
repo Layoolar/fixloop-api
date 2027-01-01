@@ -89,6 +89,8 @@ model Workspace {
   helpdesks     HelpdeskConnection[]
   trackers      TrackerConnection[]
   whatsapp      WhatsAppIntegration?
+  shop          ShopConnection?
+  shopCodes     ShopConnectCode[]
 }
 
 enum DeploySignal {
@@ -1041,4 +1043,47 @@ model WhatsAppRoute {
   integration   WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
 
   @@index([integrationId])
+}
+
+// ---------- WooCommerce shops (WooCommerce-Plan §4) ----------
+
+/// A shop connected through our WordPress plugin. One per workspace; the workspace only ever calls this shop.
+model ShopConnection {
+  id                String            @id @default(cuid())
+  workspaceId       String            @unique
+  /// The shop's public address and its REST base, fixed when it was connected.
+  siteUrl           String
+  restUrl           String
+  name              String?
+  /// Shared secret that signs calls both ways (encrypted). Empty once disconnected.
+  secretEnc         String
+  /// active = the shop answered a signed check; error = it can't be reached right now.
+  status            IntegrationStatus @default(active)
+  /// First time the shop proved it holds the secret; null = not checked yet.
+  verifiedAt        DateTime?
+  lastOkAt          DateTime?
+  lastError         String?
+  pluginVersion     String?
+  connectedByUserId String?
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+/// One-time code from "Approve" in the app, traded by the plugin for the shop's secret. Lasts 10 minutes.
+model ShopConnectCode {
+  id          String    @id @default(cuid())
+  codeHash    String    @unique
+  workspaceId String
+  userId      String
+  siteUrl     String
+  restUrl     String
+  /// sha256 (hex) of a value only the plugin knows, so a stolen code is useless.
+  challenge   String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

@@ -1,6 +1,7 @@
 import type { AppDeps } from "../deps.js";
 import { decrypt } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
+import { disconnectShop } from "../shops/service.js";
 
 /**
  * Deletes a workspace and everything in it, on the owner's request (Plan §15 retention).
@@ -9,7 +10,7 @@ import { logger } from "../lib/logger.js";
  * conversations, messages, issues, tasks, results, drafts, audit events, invites, and the
  * accounts of users who belong to no other workspace. Nothing is kept afterwards.
  */
-export async function deleteWorkspace(deps: Pick<AppDeps, "db" | "telegram" | "github">, workspaceId: string): Promise<{ usersDeleted: number }> {
+export async function deleteWorkspace(deps: Pick<AppDeps, "db" | "telegram" | "github" | "shopTransport">, workspaceId: string): Promise<{ usersDeleted: number }> {
   const { db, telegram, github } = deps;
 
   const bots = await db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } });
@@ -21,6 +22,9 @@ export async function deleteWorkspace(deps: Pick<AppDeps, "db" | "telegram" | "g
   for (const inst of installs) {
     await github.deleteInstallation(Number(inst.installationId)).catch((err: Error) => logger.warn({ err: { message: err.message } }, "workspace delete: github deleteInstallation failed"));
   }
+
+  const shop = await db.shopConnection.findFirst({ where: { workspaceId, status: { not: "removed" } } });
+  if (shop) await disconnectShop(deps, shop, { kind: "user", userId: "" }).catch((err: Error) => logger.warn({ err: { message: err.message } }, "workspace delete: shop disconnect failed"));
 
   const members = await db.membership.findMany({ where: { workspaceId }, select: { userId: true } });
   const userIds = members.map((m) => m.userId);

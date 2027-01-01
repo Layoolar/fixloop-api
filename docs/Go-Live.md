@@ -38,6 +38,11 @@ Short list. Details in [Deploy.md](Deploy.md).
 - WhatsApp: Meta business verification approved, number added, permanent token, webhook `https://api.chattaloop.com/api/webhooks/whatsapp`
 - Slack: create the Chattaloop Slack app and turn on public distribution ([Slack-App.md](Slack-App.md)), then set the 3 `SLACK_*` values
 
+## WooCommerce shops
+- Run the new database migrations (`npx prisma migrate deploy`) before starting the API
+- `api.chattaloop.com` and `chattaloop.com` must be live with HTTPS: the plugin has both addresses built in
+- Let the API server make outgoing HTTPS calls (it calls shops directly)
+
 ## Business
 - Real prices on the landing page (they're placeholders today)
 - Privacy policy and terms reviewed (the `/docs/terms` page)

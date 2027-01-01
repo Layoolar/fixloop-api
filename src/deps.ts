@@ -13,6 +13,7 @@ import type { OidcVerifier } from "./tasks/oidc.js";
 import type { CrawlIo } from "./knowledge/crawl.js";
 import type { QuickAnswerClient } from "./replies/quick.js";
 import type { SupabaseApi } from "./integrations/supabase/client.js";
+import type { ShopTransport } from "./shops/transport.js";
 import type { SetupHelperClient } from "./setup/helper.js";
 import type { EmailSender } from "./setup/nudges.js";
 
@@ -51,6 +52,8 @@ export interface AppDeps {
   modelFetch?: typeof fetch;
   /** Supabase Management API ("Connect Supabase"); defaults to the real one. */
   supabase?: SupabaseApi;
+  /** How we call a shop's plugin; tests pass a fake shop. Defaults to the guarded HTTPS caller. */
+  shopTransport?: ShopTransport;
   /** Shared request counter; tests pass their own. */
   rateLimiter?: RateLimiter;
 }

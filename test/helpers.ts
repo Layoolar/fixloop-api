@@ -5,8 +5,9 @@ import { loadConfig } from "../src/config.js";
 import { getPrisma } from "../src/db.js";
 import type { AppDeps } from "../src/deps.js";
 import { BackgroundQueue } from "../src/jobs/queue.js";
-import { FakeGitHub, FakeTelegram, FakeHelpdesk, FakeSlack, FakeTrackers, FakeWhatsApp } from "./fakes.js";
-import { signState } from "../src/lib/crypto.js";
+import { FakeGitHub, FakeTelegram, FakeHelpdesk, FakeSlack, FakeTrackers, FakeWhatsApp, type FakeShop } from "./fakes.js";
+import { randomToken, sha256, signState } from "../src/lib/crypto.js";
+import { signedHeaders } from "../src/shops/signing.js";
 
 /** Links a fake GitHub installation to a workspace through the real callback flow. */
 export async function connectGitHub(
@@ -79,4 +80,25 @@ export async function signup(app: ReturnType<typeof makeApp>, label = "user") {
     userId: res.body.user.id as string,
     workspaceId: res.body.workspace.id as string,
   };
+}
+
+/** Connects a fake shop to a workspace through the real approve and exchange steps. */
+export async function connectShop(app: ReturnType<typeof makeApp>, user: { agent: ReturnType<typeof request.agent> }, shop: FakeShop, site = "https://shop.example.com") {
+  const verifier = randomToken(32);
+  const approved = await user.agent
+    .post("/api/shops/connect")
+    .send({ siteUrl: site, restUrl: `${site}/wp-json/`, returnUrl: `${site}/wp-admin/admin.php?page=chattaloop`, state: "state-0123456789abcdef", challenge: sha256(verifier) });
+  if (approved.status !== 201) throw new Error(`connect failed: ${approved.status} ${JSON.stringify(approved.body)}`);
+  const code = new URL(approved.body.redirectUrl).searchParams.get("chattaloop_code")!;
+  const got = await request(app).post("/api/plugin/exchange").send({ code, verifier, site_url: site, plugin_version: "1.0.0" });
+  if (got.status !== 200) throw new Error(`exchange failed: ${got.status} ${JSON.stringify(got.body)}`);
+  shop.secret = got.body.secret as string;
+  return { shopId: got.body.shop_id as string, secret: got.body.secret as string };
+}
+
+/** A call the plugin makes to us, signed like the plugin signs it. */
+export function pluginCall(app: ReturnType<typeof makeApp>, conn: { shopId: string; secret: string }, path: string, payload: unknown = {}, opts: { headers?: Record<string, string>; now?: number } = {}) {
+  const body = JSON.stringify(payload);
+  const { headers } = signedHeaders(conn.secret, conn.shopId, { direction: "shop-to-api", method: "POST", path, body }, opts.now);
+  return request(app).post(path).set("content-type", "application/json").set({ ...headers, ...opts.headers }).send(body);
 }

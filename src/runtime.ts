@@ -15,6 +15,7 @@ import { autoInvestigate } from "./tasks/investigate.js";
 import { createOidcVerifier } from "./tasks/oidc.js";
 import { sweepTasks } from "./tasks/service.js";
 import { cleanupDbSetups, deleteExpiredSessions } from "./setup/db-setup.js";
+import { deleteOldShopNonces } from "./shops/service.js";
 import { createAnthropicSetupHelper } from "./setup/helper.js";
 import { createResendEmail, sendNudges } from "./setup/nudges.js";
 import { createBasicTriageClient } from "./triage/basic.js";
@@ -79,6 +80,7 @@ export function startSweeper(deps: AppDeps, intervalMs = 60_000): () => void {
       .then(async (r) => {
         if (r.expired) logger.info({ expired: r.expired }, "sweeper expired tasks");
         await deleteExpiredSessions(deps).catch(() => 0);
+        await deleteOldShopNonces(deps.db).catch(() => 0);
         await sendNudges(deps).catch((err: Error) => logger.warn({ err: { message: err.message } }, "setup nudges failed"));
         await cleanupDbSetups(deps).catch((err: Error) => logger.warn({ err: { message: err.message } }, "db setup cleanup failed"));
         await runPeriodicChecks(deps);

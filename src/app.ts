@@ -22,6 +22,7 @@ import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { supabaseRoutes } from "./routes/supabase.js";
+import { pluginRoutes, shopRoutes } from "./routes/shops.js";
 import { internalRoutes } from "./routes/internal.js";
 import { proxyModelCall } from "./trial/claude.js";
 import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
@@ -102,6 +103,8 @@ export function createApp(deps: AppDeps) {
   );
   // Device sign-in: unauthenticated and pollable, so it gets its own tighter per-IP limit.
   app.use("/api/cli", rateLimit(limiter, on, { name: "cli", max: 60, windowMs: MIN }));
+  // The plugin trades its one-time code here without a signature, so guesses are kept slow.
+  app.use("/api/plugin/exchange", rateLimit(limiter, on, { name: "shop-exchange", max: 20, windowMs: MIN }));
   app.use("/api/webhooks", rateLimit(limiter, on, { name: "webhooks", max: 1200, windowMs: MIN }));
   // GitHub-hosted runners share IP ranges across customers, so runner calls count per token.
   app.use("/api/agent", rateLimit(limiter, on, { name: "agent", max: 240, windowMs: MIN, perIp: false, key: bearerHash }));
@@ -115,6 +118,8 @@ export function createApp(deps: AppDeps) {
   app.use("/api/webhooks", channelWebhookRoutes(deps));
   app.use("/api/connections", connectionRoutes(deps));
   app.use("/api/supabase", supabaseRoutes(deps));
+  app.use("/api/shops", shopRoutes(deps));
+  app.use("/api/plugin", pluginRoutes(deps));
   app.use("/api/internal", internalRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));

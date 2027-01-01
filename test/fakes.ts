@@ -277,3 +277,35 @@ export class FakeWhatsApp implements WhatsAppApi {
     return this.sent.filter((s) => s.to === waId);
   }
 }
+
+// ---------------------------------------------------------------------------------------------
+// A WooCommerce shop with our plugin (WooCommerce-Plan §4)
+
+import { pingProof, signatureValid } from "../src/shops/signing.js";
+import { ShopCallError, type ShopTransport } from "../src/shops/transport.js";
+
+/** Answers like the plugin does: checks the signature, refuses a repeated call, then runs the endpoint. */
+export class FakeShop implements ShopTransport {
+  secret = "";
+  calls: Array<{ url: string; endpoint: string; body: Record<string, unknown> }> = [];
+  down = false;
+  /** Answers pings without knowing the secret (someone else's site). */
+  impostor = false;
+  handlers: Record<string, (body: Record<string, unknown>) => { status?: number; body: unknown }> = {};
+  private seen = new Set<string>();
+
+  async post(url: string, headers: Record<string, string>, body: string) {
+    if (this.down) throw new ShopCallError("We couldn't reach the shop", "unreachable");
+    const endpoint = url.split("chattaloop/v1/")[1] ?? "";
+    const nonce = headers["x-chattaloop-nonce"] ?? "";
+    const parts = { direction: "api-to-shop" as const, timestamp: headers["x-chattaloop-timestamp"] ?? "", nonce, method: "POST", path: `/chattaloop/v1/${endpoint}`, body };
+    if (!this.impostor && (!signatureValid(this.secret, parts, headers["x-chattaloop-signature"] ?? "") || this.seen.has(nonce))) return { status: 401, body: "{}" };
+    this.seen.add(nonce);
+    const parsed = JSON.parse(body) as Record<string, unknown>;
+    this.calls.push({ url, endpoint, body: parsed });
+    if (endpoint === "ping") return { status: 200, body: JSON.stringify({ proof: pingProof(this.impostor ? "guess" : this.secret, nonce), name: "Ada's Shop", plugin_version: "1.0.0" }) };
+    if (endpoint === "disconnect") return { status: 200, body: JSON.stringify({ ok: true }) };
+    const out = this.handlers[endpoint]?.(parsed) ?? { status: 404, body: {} };
+    return { status: out.status ?? 200, body: JSON.stringify(out.body) };
+  }
+}

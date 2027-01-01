@@ -56,6 +56,8 @@ export function isPrivateAddress(ip: string): boolean {
     if (s === "::" || s === "::1") return true;
     const mapped = s.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
     if (mapped) return isPrivateAddress(mapped[1]!);
+    // IPv4 inside IPv6 written in hex (::ffff:a00:1 is 10.0.0.1), and other "::" forms: never a normal public address.
+    if (s.startsWith("::")) return true;
     return /^(fc|fd|fe8|fe9|fea|feb|ff)/.test(s) || s.startsWith("64:ff9b:") || s.startsWith("2001:db8");
   }
   return true;
