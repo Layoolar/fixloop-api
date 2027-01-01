@@ -10,6 +10,11 @@ import type { WhatsAppApi } from "./integrations/whatsapp/client.js";
 import type { BackgroundQueue } from "./jobs/queue.js";
 import type { RateLimiter } from "./lib/rate-limit.js";
 import type { OidcVerifier } from "./tasks/oidc.js";
+import type { CrawlIo } from "./knowledge/crawl.js";
+import type { QuickAnswerClient } from "./replies/quick.js";
+import type { SupabaseApi } from "./integrations/supabase/client.js";
+import type { SetupHelperClient } from "./setup/helper.js";
+import type { EmailSender } from "./setup/nudges.js";
 
 /**
  * Everything the app needs from the outside world. Tests pass fakes for external services.
@@ -34,6 +39,18 @@ export interface AppDeps {
   onTaskFinished?: (taskId: string) => void;
   /** Extra handling for verified GitHub webhook events (tasks already handle workflow_run). */
   onGitHubEvent?: (event: string, payload: Record<string, unknown>, installation: GitHubInstallation) => Promise<void>;
+  /** Network access for website import; tests pass a fake. Defaults to the real network. */
+  crawlIo?: CrawlIo;
+  /** Writes quick answers from Knowledge on our side; absent without a model key. */
+  quickAnswers?: QuickAnswerClient;
+  /** Setup helper chat; absent without a model key. */
+  setupHelper?: SetupHelperClient;
+  /** Setup nudge emails; absent without RESEND_API_KEY and EMAIL_FROM. */
+  email?: EmailSender;
+  /** Trial Claude proxy: how we reach Anthropic; tests pass a fake. Defaults to fetch. */
+  modelFetch?: typeof fetch;
+  /** Supabase Management API ("Connect Supabase"); defaults to the real one. */
+  supabase?: SupabaseApi;
   /** Shared request counter; tests pass their own. */
   rateLimiter?: RateLimiter;
 }

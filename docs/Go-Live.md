@@ -1,0 +1,44 @@
+# Go live: what you need
+
+Short list. Details in [Deploy.md](Deploy.md).
+
+## Hosting
+- Postgres database (Neon, Supabase, Railway or RDS)
+- API server (Node 23): `pnpm build`, `npx prisma migrate deploy`, `node dist/server.js`
+- Frontend (Vercel or any Node host), `API_URL` pointing at the API
+- Domains: `chattaloop.com` (app) and `api.chattaloop.com` (API), HTTPS on both
+
+## API settings (.env on the server)
+- `DATABASE_URL`, `PUBLIC_API_URL`, `PUBLIC_APP_URL`
+- `ENCRYPTION_KEY`, `SESSION_SECRET`: new random values, never the dev ones
+- `ANTHROPIC_API_KEY`: sorting messages and quick answers
+- `QUICK_ANSWER_MODEL`: Opus 5.5 by default; Haiku to save money
+- `TRIAL_ANTHROPIC_API_KEY`: a separate Anthropic key just for trials, with a monthly spend limit set in the Anthropic Console (empty = no trial offer)
+- Ask Anthropic for zero data retention on that trial key
+- Check `TRIAL_DAYS` (14), `TRIAL_TOKEN_LIMIT`, `TRIAL_JOB_TOKEN_LIMIT` fit your budget
+- `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 26 or later: `4e93d65`)
+
+## Setup extras (optional)
+- `STAFF_EMAILS`: your email, to open the setup funnel page (/internal/funnel)
+- `RESEND_API_KEY` + `EMAIL_FROM`: reminder emails (max 2 per sign-up). Verify the sending domain in Resend first
+- Frontend `NEXT_PUBLIC_BOOKING_URL`: your calendar link for "Book a 15-minute setup call"
+- Frontend `NEXT_PUBLIC_SETUP_VIDEOS`: record the 30-second step videos, then add their embed links
+
+## GitHub
+- Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`
+- Put its App ID, slug, private key, client ID, client secret and webhook secret in `.env`
+- App permissions: add **Secrets: Read and write** (lets customers save keys from the Setup page; optional, a fallback exists)
+
+## Database helpers
+- Supabase: create an OAuth app (supabase.com → your organization → OAuth Apps), scopes Projects read + Database write, redirect `https://api.chattaloop.com/api/supabase/callback`; set `SUPABASE_OAUTH_CLIENT_ID` and `SUPABASE_OAUTH_CLIENT_SECRET`
+- Neon (optional): apply to Neon's partner program for OAuth; until then Neon users paste the address once
+
+## Channels
+- Telegram: shared bot token from @BotFather (`TELEGRAM_SHARED_BOT_TOKEN`), privacy mode off
+- WhatsApp: Meta business verification approved, number added, permanent token, webhook `https://api.chattaloop.com/api/webhooks/whatsapp`
+- Slack: create the Chattaloop Slack app and turn on public distribution ([Slack-App.md](Slack-App.md)), then set the 3 `SLACK_*` values
+
+## Business
+- Real prices on the landing page (they're placeholders today)
+- Privacy policy and terms reviewed (the `/docs/terms` page)
+- Support email on the site

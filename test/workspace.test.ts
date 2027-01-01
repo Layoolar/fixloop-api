@@ -2,6 +2,7 @@ import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { connectGitHub, db, makeApp, resetDb, signup } from "./helpers.js";
 import { FakeGitHub, FakeTelegram, VALID_BOT_TOKEN } from "./fakes.js";
+import { onTaskCompleted } from "../src/tasks/outcomes.js";
 
 beforeEach(resetDb);
 
@@ -13,41 +14,99 @@ describe("setup status", () => {
     const telegram = new FakeTelegram();
     const app = makeApp({ github, telegram });
     const user = await signup(app, "setup");
+    const get = async () => (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    const step = (s: { steps: Array<{ key: string }> }, key: string) => s.steps.find((x) => x.key === key) as Record<string, unknown>;
 
-    let s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    let s = await get();
     expect(s.complete).toBe(false);
-    expect(stepState(s.steps)).toEqual({ telegram: "todo", github: "todo", repositories: "todo", workflow: "todo", connection_test: "todo" });
-    expect(s.steps[0].fix).toContain("@BotFather");
+    expect(s.live).toBe(false);
+    expect(stepState(s.steps)).toEqual({ telegram: "todo", knowledge: "todo", try_it: "todo", github: "todo", repositories: "todo", workflow: "todo", connection_test: "todo" });
+    expect(s.steps.map((x: { level: number }) => x.level)).toEqual([1, 1, 1, 2, 2, 2, 2]);
+    expect(step(s, "telegram")).toMatchObject({ action: "connect_channel" });
+    expect(step(s, "knowledge")).toMatchObject({ action: "add_knowledge" });
+    expect(step(s, "try_it")).toMatchObject({ action: "test_message" });
+    expect(step(s, "github")).toMatchObject({ action: "install_github" });
 
+    // Connecting GitHub picks the main app by itself (acme/api over acme/web) and takes GitHub's descriptions.
     await user.agent.post("/api/integrations/telegram").send({ botToken: VALID_BOT_TOKEN }).expect(201);
-    await connectGitHub(app, github, user);
+    await connectGitHub(app, github, user, 111, [
+      { id: 501, fullName: "acme/api", language: "TypeScript", description: "Orders API" },
+      { id: 502, fullName: "acme/web", language: "TypeScript" },
+    ]);
     const repo = await db.repository.findFirstOrThrow({ where: { workspaceId: user.workspaceId, fullName: "acme/api" } });
-    await db.repository.updateMany({ where: { workspaceId: user.workspaceId }, data: { enabled: false } });
-    await user.agent.patch(`/api/github/repositories/${repo.id}`).send({ enabled: true }).expect(200);
-    s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
-    expect(stepState(s.steps)).toMatchObject({ telegram: "done", github: "done", repositories: "action_needed" });
+    expect(repo).toMatchObject({ isInvestigationHome: true, description: "Orders API", descriptionSource: "github", language: "TypeScript" });
+    s = await get();
+    expect(stepState(s.steps)).toMatchObject({ telegram: "done", github: "done", repositories: "done", workflow: "todo", connection_test: "todo" });
+    expect(step(s, "workflow")).toMatchObject({ action: "add_helper_file" });
+    const list = (await user.agent.get("/api/github/repositories").expect(200)).body;
+    const url = new URL(list.repositories.find((r: { fullName: string }) => r.fullName === "acme/api").helperFileUrl);
+    expect(url.pathname).toBe("/acme/api/new/main");
+    expect(url.searchParams.get("filename")).toBe(".github/workflows/fixloop.yml");
+    expect(url.searchParams.get("value")).toBe(list.workflowTemplate);
 
-    await user.agent.patch(`/api/github/repositories/${repo.id}`).send({ isInvestigationHome: true }).expect(200);
-    await db.repository.update({ where: { id: repo.id }, data: { workflowStatus: "missing" } });
-    s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
-    expect(stepState(s.steps)).toMatchObject({ repositories: "done", workflow: "action_needed" });
-    expect(s.steps.find((x: { key: string }) => x.key === "workflow").copy).toBe("CLAUDE_CODE_OAUTH_TOKEN");
-
+    // The helper file appears: the next poll notices it and starts the connection test once.
     github.workflows.add("acme/api");
-    await user.agent.post(`/api/github/repositories/${repo.id}/check`).expect(200);
-    const test = (await user.agent.post(`/api/github/repositories/${repo.id}/test`).expect(201)).body.task;
-    s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    await db.repository.updateMany({ where: { workspaceId: user.workspaceId }, data: { lastCheckedAt: null } });
+    s = await get();
+    await get();
     expect(stepState(s.steps)).toMatchObject({ workflow: "done", connection_test: "todo" });
+    expect(step(s, "connection_test").detail).toContain("Checking everything works");
+    const tests = await db.task.findMany({ where: { repositoryId: repo.id, type: "connection_test" } });
+    expect(tests).toHaveLength(1);
+    expect(tests[0]!.instructions).toEqual({ kind: "connection_test", describe: true });
+    expect(github.dispatches.filter((d) => d.fullName === "acme/api")).toHaveLength(1);
+    const test = tests[0]!;
 
-    // A failed test shows the fix for its failure category.
+    // A failed test: one sentence, why, and one button.
     await db.task.update({ where: { id: test.id }, data: { state: "failed", failureCategory: "model_auth_failed" } });
-    s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
-    const ct = s.steps.find((x: { key: string }) => x.key === "connection_test");
-    expect(ct).toMatchObject({ state: "action_needed", detail: "Claude credential rejected", copy: "CLAUDE_CODE_OAUTH_TOKEN" });
+    s = await get();
+    expect(step(s, "connection_test")).toMatchObject({ state: "action_needed", detail: "Your Claude key didn't work", action: "add_claude_key" });
+    expect(step(s, "connection_test").why).toBeTruthy();
 
-    await db.task.update({ where: { id: test.id }, data: { state: "completed", failureCategory: null } });
-    s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    // The run finished but Claude's check failed: not done.
+    await db.task.update({ where: { id: test.id }, data: { state: "completed", failureCategory: null, result: { checks: [{ name: "oidc", ok: true, detail: "ok" }, { name: "anthropic", ok: false, detail: "401" }] } } });
+    s = await get();
+    expect(step(s, "connection_test")).toMatchObject({ state: "action_needed", action: "add_claude_key" });
+
+    await db.task.update({ where: { id: test.id }, data: { result: { checks: [{ name: "anthropic", ok: true, detail: "ok" }, { name: "database", ok: false, detail: "Not configured" }], repo_description: "Takes orders and payments for the shop." } } });
+    await onTaskCompleted(db, test.id);
+    expect(await db.repository.findUniqueOrThrow({ where: { id: repo.id } })).toMatchObject({ description: "Takes orders and payments for the shop.", descriptionSource: "runner" });
+    s = await get();
+    expect(step(s, "connection_test").detail).toContain("isn't connected yet (optional)");
+    // Level 2 is done, but Level 1 still needs Knowledge and a first message.
+    expect(s.complete).toBe(false);
+    expect(s.live).toBe(false);
+    await user.agent.post("/api/knowledge/faqs").send({ question: "How long is delivery?", answer: "Two days." }).expect(201);
+    const integ = await db.telegramIntegration.findFirstOrThrow({ where: { workspaceId: user.workspaceId } });
+    const conv = await db.conversation.create({ data: { workspaceId: user.workspaceId, integrationId: integ.id, externalChatId: "77", endUserName: "Ada", endUserRef: "77" } });
+    await db.message.create({ data: { workspaceId: user.workspaceId, conversationId: conv.id, senderRef: "77", senderName: "Ada", direction: "inbound", text: "Hi", sentAt: new Date(), idempotencyKey: "setup-first", externalMessageId: "1" } });
+    s = await get();
+    expect(stepState(s.steps)).toMatchObject({ knowledge: "done", try_it: "done" });
+    expect(s.live).toBe(true);
     expect(s.complete).toBe(true);
+  });
+
+  it("asks which repo talks to the database when two look the same; a person's description is never replaced", async () => {
+    const github = new FakeGitHub();
+    const app = makeApp({ github });
+    const user = await signup(app, "tie");
+    await connectGitHub(app, github, user, 112, [
+      { id: 601, fullName: "acme/orders-api", language: "Go" },
+      { id: 602, fullName: "acme/billing-api", language: "Go" },
+    ]);
+    const s = (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    const repos = s.steps.find((x: { key: string }) => x.key === "repositories");
+    expect(repos).toMatchObject({ state: "action_needed", action: "choose_home", detail: "Which one talks to your database?" });
+    expect(repos.candidates).toHaveLength(2);
+    const list = (await user.agent.get("/api/github/repositories").expect(200)).body;
+    expect(list.homeCandidates).toHaveLength(2);
+
+    const r = await db.repository.findFirstOrThrow({ where: { workspaceId: user.workspaceId, fullName: "acme/orders-api" } });
+    await user.agent.patch(`/api/github/repositories/${r.id}`).send({ description: "Our orders", isInvestigationHome: true }).expect(200);
+    expect(await db.repository.findUniqueOrThrow({ where: { id: r.id } })).toMatchObject({ descriptionSource: "user", isInvestigationHome: true });
+    github.workflows.add("acme/orders-api");
+    const t = (await user.agent.post(`/api/github/repositories/${r.id}/test`).expect(201)).body.task;
+    expect((await db.task.findUniqueOrThrow({ where: { id: t.id } })).instructions).toEqual({ kind: "connection_test", describe: false });
   });
 });
 

@@ -44,11 +44,31 @@ model Workspace {
   piiRedactCards      Boolean      @default(true)
   /// Mask email addresses and phone numbers in incoming messages (the agent then can't use them to find the customer).
   piiRedactContacts   Boolean      @default(false)
+  /// Public website or help center read into Knowledge (Easy-Setup-Plan §3 Level 1).
+  siteUrl             String?
+  /// idle | crawling | done | failed
+  siteStatus          String?
+  siteCrawledAt       DateTime?
+  sitePages           Int?
+  siteError           String?
+  /// Read-only setup progress link (hash of its token); null = none.
+  progressTokenHash   String?      @unique
+  progressTokenAt     DateTime?
+  /// Trial Claude (Easy setup phase 26): when the trial started, and the pass saved in the customer's GitHub.
+  trialStartedAt      DateTime?
+  trialPassHash       String?      @unique
+  trialPassEnc        String?
+  /// Setup nudges (phase 27): at most two reminders with a link back to the open step.
+  nudgesSent          Int          @default(0)
+  lastNudgeAt         DateTime?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
+  setupSessions SetupOAuthSession[]
+  modelUsage    ModelUsage[]
+  setupEvents   SetupEvent[]
   telegram      TelegramIntegration[]
   conversations Conversation[]
   messages      Message[]
@@ -84,11 +104,16 @@ model KnowledgeArticle {
   title       String
   body        String
   tags        String[]  @default([])
+  /// manual | website | file | faq
+  source      String    @default("manual")
+  /// The page it came from (website) or the file name (file).
+  sourceRef   String?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId])
+  @@index([workspaceId, source])
 }
 
 /// Steps to follow first for one kind of issue ("failed payout: check payouts, provider status, webhook log").
@@ -157,6 +182,8 @@ model WorkspaceInvite {
   usedById    String?
   /// The role whoever uses the invite gets.
   role        Role      @default(agent)
+  /// "handoff": sent by the owner to their developer for the technical setup steps.
+  purpose     String?
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -588,6 +615,10 @@ model Repository {
   defaultBranch       String
   private             Boolean            @default(true)
   description         String?
+  /// Who wrote the description: "github" (the repo's own), "runner" (written by the connection test) or "user".
+  descriptionSource   String?
+  /// Main language as GitHub reports it (used to guess the main app).
+  language            String?
   isInvestigationHome Boolean            @default(false)
   /// The system (product) this repo is part of.
   systemId            String?
@@ -611,6 +642,7 @@ enum TaskType {
   investigate
   fix
   connection_test
+  db_setup
 }
 
 enum TaskMode {
@@ -633,6 +665,53 @@ enum PrStatus {
   open
   closed
   merged
+}
+
+/// A short-lived sign-in to a database host (Supabase) during setup: used to make a read-only
+/// login, then deleted. Expires after 20 minutes.
+model SetupOAuthSession {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  provider       String
+  repositoryId   String
+  accessTokenEnc String
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
+}
+
+/// Trial Claude usage, one row per model call through our proxy. Token counts only: no prompts, no outputs.
+model ModelUsage {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  taskId           String
+  attemptId        String
+  model            String
+  inputTokens      Int       @default(0)
+  outputTokens     Int       @default(0)
+  cacheWriteTokens Int       @default(0)
+  cacheReadTokens  Int       @default(0)
+  createdAt        DateTime  @default(now())
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([attemptId])
+}
+
+/// The setup funnel (phase 27): the first time each step was started, finished or failed. No personal data.
+model SetupEvent {
+  id          String    @id @default(cuid())
+  workspaceId String
+  step        String
+  kind        String
+  createdAt   DateTime  @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, step, kind])
+  @@index([step, kind])
 }
 
 model Task {
@@ -714,6 +793,9 @@ model TaskAttempt {
   githubRunUrl      String?
   jobTokenHash      String?      @unique
   jobTokenExpiresAt DateTime?
+  /// Trial Claude: a key that works for this job only, through our model proxy.
+  modelTokenHash      String?    @unique
+  modelTokenExpiresAt DateTime?
   dispatchedAt      DateTime     @default(now())
   claimedAt         DateTime?
   finishedAt        DateTime?
@@ -770,6 +852,10 @@ model DraftReply {
   kind               DraftKind   @default(reply)
   /// What the machine wrote, to learn from the team's edits.
   originalBody       String?
+  /// Who wrote it: "investigation" (GitHub), "quick" (from Knowledge, on our side) or null (a person / older rows).
+  origin             String?
+  /// A note for the team, never sent (e.g. "needs account data: connect your app").
+  teamNote           String?
   createdAt          DateTime    @default(now())
   updatedAt          DateTime    @updatedAt
   workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -857,6 +943,8 @@ model SlackIntegration {
   botUserId        String
   botTokenEnc      String
   signingSecretEnc String
+  /// Installed through Chattaloop's own Slack app ("Add to Slack"); its signing secret is the server's.
+  shared           Boolean           @default(false)
   status           IntegrationStatus @default(active)
   createdAt        DateTime          @default(now())
   updatedAt        DateTime          @updatedAt

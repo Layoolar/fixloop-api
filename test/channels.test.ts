@@ -95,7 +95,7 @@ describe("Slack", () => {
 
     const press = (user: string, value: string) => s.interact({ type: "block_actions", trigger_id: "trig1", user: { id: user }, channel: { id: "C0TEAM" }, actions: [{ value }] }).expect(200);
     await press("U_TOBI", `fx:a:${draft.id}`);
-    expect(s.slack.ephemeral.at(-1)!.text).toContain("Only Fixloop members");
+    expect(s.slack.ephemeral.at(-1)!.text).toContain("Only Chattaloop members");
 
     // Edit from Slack: a dialog opens; saving changes the draft.
     await press("U_SAM", `fx:e:${draft.id}`);

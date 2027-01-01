@@ -9,6 +9,7 @@ import { PRODUCT } from "../product.js";
 import {
   CONTRACT_VERSION,
   connectionTestResult,
+  dbSetupResult,
   fixModelOutput,
   fixResult,
   investigationModelOutput,
@@ -169,7 +170,7 @@ export async function buildTaskPayload(db: Db, publicAppUrl: string, ctx: Runner
         take: LIMITS.conversationMessages,
       })
     : [];
-  const system = task.type === "connection_test" ? null : await systemPayload(db, repo.id);
+  const system = task.type === "connection_test" || task.type === "db_setup" ? null : await systemPayload(db, repo.id);
   const otherRepos =
     task.type === "investigate"
       ? await db.repository.findMany({
@@ -262,7 +263,7 @@ export async function recordResult(db: Db, ctx: RunnerContext, body: ResultBody,
   let update: { state: "completed" | "failed" } & Prisma.TaskUpdateManyMutationInput;
   let changeSet: Array<{ repository: string; number: number; url: string; branch: string; merge_order: number }> = [];
   if (body.outcome === "succeeded") {
-    const schema = task.type === "fix" ? fixResult : task.type === "investigate" ? investigationResult : connectionTestResult;
+    const schema = task.type === "fix" ? fixResult : task.type === "investigate" ? investigationResult : task.type === "db_setup" ? dbSetupResult : connectionTestResult;
     const parsed = schema.safeParse(body.result);
     if (!parsed.success) {
       throw new HttpError(

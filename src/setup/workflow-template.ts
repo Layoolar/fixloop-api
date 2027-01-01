@@ -20,19 +20,15 @@ export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databa
   // Named databases of a system: one read-only secret each, FIXLOOP_DB_<NAME>.
   const dbLines = (opts.databases ?? []).map((n) => `            ${n}=\${{ secrets.FIXLOOP_DB_${n.toUpperCase()} }}`).join("\n");
   const databases = dbLines ? `\n          databases: |\n${dbLines}` : "";
-  return `# Fixloop workflow. Save as .github/workflows/fixloop.yml on your default branch.
-# Secrets (Settings -> Secrets and variables -> Actions):
-#   Claude, one of (if both are set, the API key is used):
-#     CLAUDE_CODE_OAUTH_TOKEN  a Claude subscription (needs Anthropic's approval for a paid product): run \`claude setup-token\`
-#     ANTHROPIC_API_KEY        your Anthropic API key, the default (an organization secret works for every repo)
-#   FIXLOOP_DATABASE_URL   read-only Postgres URL, in the investigation-home repo only
-#   FIXLOOP_DB_<NAME>      more read-only databases of a system (see "databases" below)
-#   Reading a system's other repos (hub mode), one of:
-#     variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY   your own GitHub App (\`npx fixloop hub-app\`)
-#     secret FIXLOOP_HUB_TOKEN                                         a fine-grained read-only token (\`npx fixloop hub-token\`)
-#   Optional log search (investigate jobs only, read-only keys; pick sources in .fixloop.yml "logs"):
-#     SENTRY_AUTH_TOKEN, DATADOG_API_KEY + DATADOG_APP_KEY, LOKI_TOKEN, FIXLOOP_AWS_ACCESS_KEY_ID + FIXLOOP_AWS_SECRET_ACCESS_KEY
-#   Optional variable FIXLOOP_RUNS_ON: your own runners, e.g. ["self-hosted","linux"] (\`npx fixloop runner\`). Default: GitHub's ubuntu-latest.
+  return `# Fixloop helper. Save as .github/workflows/fixloop.yml on your default branch.
+# Secrets (Settings > Secrets and variables > Actions); the Setup page saves most for you:
+#   ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (Claude subscription: \`claude setup-token\`),
+#   or FIXLOOP_PROXY_TOKEN (trial: a pass the Setup page saves; swapped for a one-job key)
+#   FIXLOOP_DATABASE_URL  read-only Postgres URL, main app only (FIXLOOP_DB_<NAME>: more databases)
+#   FIXLOOP_DB_OWNER_URL  set by Setup, used once to make that read-only login, then deleted
+#   Hub mode: variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY, or FIXLOOP_HUB_TOKEN
+#   Logs (optional): SENTRY_AUTH_TOKEN, DATADOG_API_KEY + DATADOG_APP_KEY, LOKI_TOKEN, FIXLOOP_AWS_*
+# Optional variable FIXLOOP_RUNS_ON, e.g. ["self-hosted","linux"]. Default: ubuntu-latest.
 name: Fixloop
 run-name: Fixloop \${{ inputs.mode }} \${{ inputs.task_id }}
 on:
@@ -78,7 +74,9 @@ ${hubStep(false)}      - uses: ${actionRef}
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: \${{ secrets.FIXLOOP_PROXY_TOKEN }}
           database-url: \${{ secrets.FIXLOOP_DATABASE_URL }}
+          db-owner-url: \${{ secrets.FIXLOOP_DB_OWNER_URL }}
           hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}${databases}
           log-secrets: |
             SENTRY_AUTH_TOKEN=\${{ secrets.SENTRY_AUTH_TOKEN }}
@@ -109,6 +107,7 @@ ${hubStep(true)}      - uses: ${actionRef}
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: \${{ secrets.FIXLOOP_PROXY_TOKEN }}
           github-token: \${{ github.token }}
           hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}
 `;

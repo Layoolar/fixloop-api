@@ -12,6 +12,7 @@ import { CHANNEL_INCLUDE, channelActive, editText, isHelpdesk, replyTarget, send
 import type { InlineButton } from "./client.js";
 import type { IngestResult, TelegramUpdate } from "./ingest.js";
 import { botToken } from "./shared.js";
+import { PRODUCT } from "../../product.js";
 
 // The customer's own team group in Telegram (Brainstorm §4D-E):
 // - alerts: new issue, draft ready (with Approve / Edit / Discard buttons), PR opened;
@@ -65,7 +66,7 @@ export async function linkTelegramUser(
 export function userLinkReply(outcome: UserLinkOutcome): string {
   return outcome.ok
     ? `Linked to ${outcome.name}. You can now approve replies from your team group.`
-    : "That code expired or was already used. Make a new one in Fixloop (Settings, Link Telegram).";
+    : `That code expired or was already used. Make a new one in ${PRODUCT.name} (Settings, Link Telegram).`;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -86,7 +87,7 @@ function issueUrl(deps: Deps, issueId: string) {
 /** Telegram refuses non-public button links (e.g. localhost), so those go in the text instead. */
 function openButton(deps: Deps, issueId: string): InlineButton[] {
   const url = issueUrl(deps, issueId);
-  return url.startsWith("https://") ? [{ text: "Open in Fixloop", url }] : [];
+  return url.startsWith("https://") ? [{ text: `Open in ${PRODUCT.name}`, url }] : [];
 }
 
 async function issueContext(db: Db, issueId: string) {
@@ -172,7 +173,7 @@ async function draftCard(deps: Deps, draftId: string) {
   const link = issueUrl(deps, draft.issueId);
   const summary = ctx.issue.summary ? `: ${cut(ctx.issue.summary, 150)}` : "";
   const unconfirmed = draft.ifVerifiedBody
-    ? "\n\nWho is this? Not confirmed yet. Confirm it in Fixloop and a fuller reply is ready."
+    ? `\n\nWho is this? Not confirmed yet. Confirm it in ${PRODUCT.name} and a fuller reply is ready.`
     : "";
   const text =
     (draft.kind === "fixed_notice" ? `"It's fixed" message for ${ctx.from}${summary}\n\n` : `Draft reply for ${ctx.from}${summary}\n\n`) +
@@ -348,7 +349,7 @@ async function teammate(db: Db, workspaceId: string, telegramUserId: number) {
   return { userId: link.userId, role: member.role, name: link.user.name ?? link.displayName ?? "a teammate" };
 }
 
-const NOT_LINKED = "Only teammates who linked their Telegram to Fixloop can do this. In Fixloop: Settings, Link Telegram.";
+const NOT_LINKED = `Only teammates who linked their Telegram to ${PRODUCT.name} can do this. In ${PRODUCT.name}: Settings, Link Telegram.`;
 
 export async function handleCallback(deps: Deps, integration: Integration, cq: CallbackQuery): Promise<void> {
   const { db, telegram } = deps;
@@ -376,7 +377,7 @@ export async function handleCallback(deps: Deps, integration: Integration, cq: C
         await answer("Sent.");
         await syncDraftCards(deps, draftId, `Sent by ${who.name}.`);
       } else {
-        await answer(`Could not send: ${out.sendError ?? "unknown error"}. Try again or open Fixloop.`, true);
+        await answer(`Could not send: ${out.sendError ?? "unknown error"}. Try again or open ${PRODUCT.name}.`, true);
       }
     } else if (action === "d") {
       await discardDraft(db, workspaceId, draftId, who.userId);

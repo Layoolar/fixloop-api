@@ -5,6 +5,8 @@ import { logger } from "../lib/logger.js";
 import { eventBody, exchangeBody, resultBody } from "../tasks/contract.js";
 import { alertTaskFinished } from "../integrations/telegram/team.js";
 import { continueInvestigation } from "../tasks/investigate.js";
+import { finishDbSetup } from "../setup/db-setup.js";
+import { issueModelToken } from "../trial/claude.js";
 import { authenticateJobToken, buildTaskPayload, exchangeJobToken, recordEvent, recordResult } from "../tasks/runner.js";
 
 /** Runner endpoints (Plan §13). No session: OIDC for the exchange, a job token for the rest. */
@@ -24,7 +26,9 @@ export function agentRoutes(deps: AppDeps): Router {
     }
     const body = exchangeBody.parse(req.body);
     const { token, expiresAt } = await exchangeJobToken(db, claims, body);
-    res.json({ token, expiresAt });
+    // Trial Claude: the pass alone is useless; with this run's proof it becomes a key for this job.
+    const model = body.proxyPass ? await issueModelToken(db, config, body.taskId, body.attempt, body.proxyPass, expiresAt) : {};
+    res.json({ token, expiresAt, ...model });
   });
 
   r.get("/tasks/:id", async (req, res) => {
@@ -44,6 +48,7 @@ export function agentRoutes(deps: AppDeps): Router {
     const out = await recordResult(db, ctx, body, req.rawBody?.length ?? 0);
     if (!out.duplicate) {
       deps.onTaskFinished?.(ctx.task.id);
+      if (ctx.task.type === "db_setup") await finishDbSetup(deps, ctx.task.id);
       await continueInvestigation(db, deps.github, ctx.task.id);
       await alertTaskFinished(deps, ctx.task.id);
     }

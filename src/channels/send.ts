@@ -30,6 +30,7 @@ export const whatsappWindowOpen = (c: Pick<Conversation, "lastInboundAt">, now =
 export class ChannelError extends Error {}
 
 export function channelActive(c: ChannelConversation): boolean {
+  if (c.source === "demo") return true;
   return (c.integration ?? c.slack ?? c.helpdesk ?? c.whatsapp)?.status === "active";
 }
 
@@ -38,6 +39,7 @@ export function channelName(c: ChannelConversation): string {
   if (c.slack) return "Slack app";
   if (c.helpdesk) return HELPDESK_LABEL[c.helpdesk.kind];
   if (c.whatsapp) return "WhatsApp";
+  if (c.source === "demo") return "demo";
   return "channel";
 }
 
@@ -61,6 +63,8 @@ export function replyTarget(c: Pick<ChannelConversation, "slackIntegrationId">, 
  * a Telegram reply, a Slack thread. Returns the new message's external id.
  */
 export async function sendText(deps: Deps, c: ChannelConversation, opts: { text: string; replyTo?: string | null; buttons?: InlineButton[][] }): Promise<{ messageId: string }> {
+  // Demo data ("See it with demo data"): nothing leaves; the answer counts as sent.
+  if (c.source === "demo") return { messageId: `demo-${Date.now()}` };
   try {
     if (c.integration) {
       const replyTo = opts.replyTo ? Number(opts.replyTo) : undefined;

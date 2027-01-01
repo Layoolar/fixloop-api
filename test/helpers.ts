@@ -1,3 +1,4 @@
+import type { GitHubRepo } from "../src/integrations/github/client.js";
 import request from "supertest";
 import { createApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
@@ -13,7 +14,7 @@ export async function connectGitHub(
   github: FakeGitHub,
   user: { workspaceId: string; userId: string },
   installationId = 111,
-  repos = [{ id: 501, fullName: "acme/api" }, { id: 502, fullName: "acme/web" }],
+  repos: Array<Partial<GitHubRepo> & { id: number; fullName: string }> = [{ id: 501, fullName: "acme/api" }, { id: 502, fullName: "acme/web" }],
 ) {
   github.addInstallation(installationId, "acme", repos);
   const code = `code-${installationId}-${user.userId}`;

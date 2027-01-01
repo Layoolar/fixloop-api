@@ -9,7 +9,7 @@ import { cancelTask, retryTask, serializeTask } from "../tasks/service.js";
 const listQuery = z.object({
   issueId: z.string().max(100).optional(),
   state: z.enum(["created", "dispatched", "running", "completed", "failed", "cancelled", "expired"]).optional(),
-  type: z.enum(["investigate", "fix", "connection_test"]).optional(),
+  type: z.enum(["investigate", "fix", "connection_test", "db_setup"]).optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),
   before: z.coerce.date().optional(),
 });

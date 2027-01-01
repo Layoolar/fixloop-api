@@ -1,4 +1,5 @@
 import type { TriageCallResult, TriageClient, TriageInput } from "./client.js";
+import { PRODUCT } from "../product.js";
 
 // Triage without a model, used when Fixloop has no ANTHROPIC_API_KEY. Keyword rules give a rough
 // category and severity; every ticket is sent on to an investigation, which runs in the customer's
@@ -32,7 +33,7 @@ export function basicTriage(input: TriageInput): TriageCallResult {
       needs_code_change: false,
       suggested_repo_id: null,
       confidence: 0.3,
-      reasoning_summary: "Basic triage by keyword rules (no Fixloop model key configured). The investigation does the real diagnosis.",
+      reasoning_summary: `Basic triage by keyword rules (no ${PRODUCT.name} model key configured). The investigation does the real diagnosis.`,
       suggested_next_step: category === "feature_request" ? "Reply to the user and log the request." : "Run an investigation.",
     },
   };

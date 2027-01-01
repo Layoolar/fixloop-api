@@ -8,6 +8,7 @@ import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
 import { renderWorkflow } from "../setup/workflow-template.js";
 import { databasesSchema, matchRepos, parseCodeWorkspace, serializeSystem, serviceMapSchema, type DatabaseEntry } from "../systems/service.js";
+import { PRODUCT } from "../product.js";
 
 const ids = z.array(z.string().min(1).max(64)).max(100);
 const createBody = z
@@ -122,7 +123,7 @@ export function systemRoutes(deps: AppDeps): Router {
       }
       matched = repos.filter((r) => tagged.has(r.fullName));
     }
-    if (!matched.length) throw badRequest("None of those repos are connected to Fixloop yet", "no_matching_repos");
+    if (!matched.length) throw badRequest(`None of those repos are connected to ${PRODUCT.name} yet`, "no_matching_repos");
     let system;
     try {
       system = await db.system.create({ data: { workspaceId: a.workspaceId, name: body.name } });

@@ -78,7 +78,7 @@ export function authRoutes(deps: AppDeps): Router {
   r.get("/invites/:token", async (req, res) => {
     const invite = await findInvite(db, String(req.params.token));
     if (!invite) throw notFound("This invite link is invalid, used or expired");
-    res.json({ workspaceName: invite.workspace.name, role: invite.role, expiresAt: invite.expiresAt });
+    res.json({ workspaceName: invite.workspace.name, role: invite.role, purpose: invite.purpose, expiresAt: invite.expiresAt });
   });
 
   r.post("/login", async (req, res) => {
@@ -117,6 +117,7 @@ export function meRoutes(deps: AppDeps): Router {
       role: a.role,
       can: CAPABILITIES[a.role],
       workspace: { id: workspace.id, name: workspace.name, autoInvestigate: workspace.autoInvestigate },
+      staff: deps.config.STAFF_EMAILS.includes(user.email.toLowerCase()),
     });
   });
   return r;

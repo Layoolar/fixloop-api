@@ -14,6 +14,14 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
   if (task.type === "connection_test") {
     // The workflow ran, so the file is there.
     await db.repository.update({ where: { id: task.repositoryId }, data: { workflowStatus: "present", lastCheckedAt: new Date() } });
+    // A description written in the runner replaces GitHub's, never one a person typed.
+    const description = typeof result.repo_description === "string" ? result.repo_description.trim().slice(0, 300) : "";
+    if (description) {
+      await db.repository.updateMany({
+        where: { id: task.repositoryId, OR: [{ descriptionSource: null }, { descriptionSource: { not: "user" } }] },
+        data: { description, descriptionSource: "runner" },
+      });
+    }
     return;
   }
   if (!task.issueId) return;
@@ -27,9 +35,16 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
       return;
     }
     await db.$transaction(async (tx) => {
-      // An older machine-written draft nobody touched is replaced by the new one.
+      // An older machine-written draft nobody touched is replaced by the new one
+      // (an investigation's, or a quick answer from Knowledge nobody edited).
+      const quick = await tx.draftReply.findMany({ where: { issueId: task.issueId!, status: "draft", kind: "reply", origin: "quick" }, select: { id: true, body: true, originalBody: true } });
       await tx.draftReply.updateMany({
-        where: { issueId: task.issueId!, status: "draft", taskId: { not: null }, kind: "reply" },
+        where: {
+          issueId: task.issueId!,
+          status: "draft",
+          kind: "reply",
+          OR: [{ taskId: { not: null } }, { id: { in: quick.filter((d) => d.body === d.originalBody).map((d) => d.id) } }],
+        },
         data: { status: "discarded" },
       });
       const identity = result.identity as { candidates?: Array<{ customer_ref: string; name: string | null; reason: string }>; draft_if_verified?: string | null } | null | undefined;
@@ -39,6 +54,7 @@ export async function onTaskCompleted(db: Db, taskId: string): Promise<void> {
           workspaceId: task.workspaceId,
           issueId: task.issueId!,
           taskId: task.id,
+          origin: "investigation",
           body: body.slice(0, 4000),
           originalBody: body.slice(0, 4000),
           // Held back until a support agent confirms who the reporter is (POST /api/issues/:id/vouch).

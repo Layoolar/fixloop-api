@@ -6,6 +6,7 @@ import { conflict, HttpError, notFound } from "../../lib/errors.js";
 import { logger } from "../../lib/logger.js";
 import { GitHubError } from "../github/client.js";
 import { TRACKER_LABEL, TrackerError, type TrackerCreds, type TrackerSettings } from "./client.js";
+import { PRODUCT } from "../../product.js";
 
 type Deps = Pick<AppDeps, "db" | "github" | "trackers" | "config">;
 
@@ -29,7 +30,7 @@ async function ticketText(deps: Deps, issueId: string) {
     typeof result.diagnosis === "string" && result.diagnosis ? `Findings:\n${result.diagnosis}` : "",
     facts.length ? `Facts:\n${facts.slice(0, 10).map((f) => `- ${f}`).join("\n")}` : "",
     typeof result.suggested_next_step === "string" && result.suggested_next_step ? `Suggested next step:\n${result.suggested_next_step}` : "",
-    `Open in Fixloop: ${deps.config.PUBLIC_APP_URL}/issues/${issueId}`,
+    `Open in ${PRODUCT.name}: ${deps.config.PUBLIC_APP_URL}/issues/${issueId}`,
   ];
   return { issue, title, body: parts.filter(Boolean).join("\n\n") };
 }

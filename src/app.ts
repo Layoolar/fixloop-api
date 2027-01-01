@@ -7,6 +7,7 @@ import { RateLimiter, rateLimit } from "./lib/rate-limit.js";
 import { PRODUCT } from "./product.js";
 import { authRoutes, meRoutes } from "./routes/auth.js";
 import { workspaceRoutes } from "./routes/workspace.js";
+import { progressRoutes } from "./routes/progress.js";
 import { integrationRoutes } from "./routes/integrations.js";
 import { telegramWebhookRoutes } from "./routes/webhooks-telegram.js";
 import { githubRoutes } from "./routes/github.js";
@@ -20,6 +21,9 @@ import { cliRoutes } from "./routes/cli.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
 import { connectionRoutes } from "./routes/connections.js";
+import { supabaseRoutes } from "./routes/supabase.js";
+import { internalRoutes } from "./routes/internal.js";
+import { proxyModelCall } from "./trial/claude.js";
 import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
 
 declare global {
@@ -38,6 +42,15 @@ export function createApp(deps: AppDeps) {
   app.set("trust proxy", 1);
   // Prisma returns BigInt for GitHub ids; JSON.stringify cannot handle BigInt natively.
   app.set("json replacer", (_key: string, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
+
+  // Trial Claude proxy: large request bodies pass through as bytes, before the JSON parser.
+  app.use("/api/model", express.raw({ type: () => true, limit: "32mb" }), async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ type: "error", error: { type: "invalid_request_error", message: "POST only" } });
+      return;
+    }
+    await proxyModelCall(deps, req, res);
+  });
 
   app.use(
     express.json({
@@ -96,10 +109,13 @@ export function createApp(deps: AppDeps) {
   app.use("/api/auth", authRoutes(deps));
   app.use("/api/me", meRoutes(deps));
   app.use("/api/workspace", workspaceRoutes(deps));
+  app.use("/api/progress", progressRoutes(deps));
   app.use("/api/integrations", integrationRoutes(deps));
   app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
   app.use("/api/webhooks", channelWebhookRoutes(deps));
   app.use("/api/connections", connectionRoutes(deps));
+  app.use("/api/supabase", supabaseRoutes(deps));
+  app.use("/api/internal", internalRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));
   app.use("/api/tasks", taskRoutes(deps));

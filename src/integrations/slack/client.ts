@@ -11,7 +11,16 @@ export interface SlackChannel {
   isShared: boolean;
 }
 
+export interface SlackOAuthResult {
+  botToken: string;
+  botUserId: string;
+  teamId: string;
+  teamName: string | null;
+}
+
 export interface SlackApi {
+  /** Trades the code from "Add to Slack" for the bot token (oauth.v2.access). */
+  oauthAccess(opts: { clientId: string; clientSecret: string; code: string; redirectUri: string }): Promise<SlackOAuthResult>;
   authTest(token: string): Promise<{ teamId: string; teamName: string | null; botUserId: string }>;
   postMessage(token: string, opts: { channel: string; text: string; threadTs?: string; buttons?: InlineButton[][] }): Promise<{ ts: string }>;
   updateMessage(token: string, opts: { channel: string; ts: string; text: string; buttons?: InlineButton[][] }): Promise<void>;
@@ -86,6 +95,24 @@ export function createSlackClient(baseUrl = "https://slack.com/api"): SlackApi {
   }
 
   return {
+    async oauthAccess(opts) {
+      let res: Response;
+      try {
+        res = await fetch(`${baseUrl}/oauth.v2.access`, {
+          method: "POST",
+          headers: { "content-type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({ client_id: opts.clientId, client_secret: opts.clientSecret, code: opts.code, redirect_uri: opts.redirectUri }).toString(),
+          signal: AbortSignal.timeout(15000),
+        });
+      } catch {
+        throw new SlackError("Could not reach Slack");
+      }
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string; access_token?: string; token_type?: string; bot_user_id?: string; team?: { id?: string; name?: string } };
+      if (!json.ok || !json.access_token?.startsWith("xoxb-") || !json.bot_user_id || !json.team?.id) {
+        throw new SlackError(`Slack refused the request (${String(json.error ?? res.status).slice(0, 80)})`, json.error);
+      }
+      return { botToken: json.access_token, botUserId: json.bot_user_id, teamId: json.team.id, teamName: json.team.name ?? null };
+    },
     async authTest(token) {
       const r = await call<{ team_id: string; team?: string; user_id: string }>(token, "auth.test", {});
       return { teamId: r.team_id, teamName: r.team ?? null, botUserId: r.user_id };
