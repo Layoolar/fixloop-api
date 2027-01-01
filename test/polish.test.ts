@@ -1,9 +1,10 @@
+import request from "supertest";
 import { beforeEach, describe, expect, it } from "vitest";
 import { loadConfig } from "../src/config.js";
 import type { HelperInput, SetupHelperClient } from "../src/setup/helper.js";
 import { sendNudges, type EmailSender } from "../src/setup/nudges.js";
-import { FakeGitHub, FakeTelegram } from "./fakes.js";
-import { connectGitHub, db, makeApp, makeDeps, resetDb, signup } from "./helpers.js";
+import { FakeGitHub, FakeShop, FakeTelegram } from "./fakes.js";
+import { connectGitHub, connectShop, db, makeApp, makeDeps, resetDb, signup } from "./helpers.js";
 
 beforeEach(resetDb);
 
@@ -101,6 +102,38 @@ describe("setup nudges", () => {
     expect(await sendNudges(deps, at(9))).toBe(0);
     expect(sent).toHaveLength(2);
     expect(await sendNudges(makeDeps({}), at(9))).toBe(0);
+  });
+
+  it("a shop that is live is finished: no reminder about GitHub, until GitHub is connected", async () => {
+    const shop = new FakeShop();
+    const github = new FakeGitHub();
+    const app = makeApp({ shopTransport: shop, github });
+    const user = await signup(app, "shopdone");
+    const setup = async () => (await user.agent.get("/api/workspace/setup").expect(200)).body;
+    expect(await setup()).toMatchObject({ shop: false, live: false, complete: false });
+    await connectShop(app, user, shop);
+    // Connected, but nothing in Knowledge and no message yet.
+    expect(await setup()).toMatchObject({ shop: true, live: false, complete: false });
+    await db.knowledgeArticle.create({ data: { workspaceId: user.workspaceId, title: "Returns", body: "30 days" } });
+    const { chatKey } = await db.shopConnection.findFirstOrThrow({ where: { workspaceId: user.workspaceId } });
+    await request(app)
+      .post(`/api/chat/${chatKey}/messages`)
+      .set("origin", "https://shop.example.com")
+      .set("x-chattaloop-visitor", "v".repeat(43))
+      .send({ id: "11111111-1111-4111-8111-111111111111", text: "Do you ship to Kenya?" })
+      .expect((r) => expect(r.status).toBeLessThan(300));
+    expect(await setup()).toMatchObject({ shop: true, live: true, complete: true });
+    const link = (await user.agent.post("/api/workspace/progress-link").send({})).body.url as string;
+    const shared = (await request(app).get(`/api/progress/${link.split("/").pop()}`).expect(200)).body;
+    expect(shared.steps.map((s: { key: string }) => s.key)).toEqual(["telegram", "knowledge", "try_it"]);
+    const sent: unknown[] = [];
+    const deps = makeDeps({ email: { send: async (m) => void sent.push(m) } });
+    await db.workspace.update({ where: { id: user.workspaceId }, data: { nudgesSent: 1, lastNudgeAt: new Date() } });
+    expect(await sendNudges(deps, new Date(Date.now() + 5 * 24 * 3600_000))).toBe(0);
+    expect(sent).toHaveLength(0);
+    // They also have an app: setup continues until its steps are done.
+    await connectGitHub(app, github, user);
+    expect(await setup()).toMatchObject({ shop: true, live: true, complete: false });
   });
 });
 

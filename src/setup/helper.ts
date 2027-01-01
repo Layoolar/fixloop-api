@@ -19,13 +19,18 @@ export interface SetupHelperClient {
 
 const N = PRODUCT.name;
 
-export const SETUP_GUIDE = `${N} is a support agent. Customer messages arrive from Telegram, WhatsApp, Slack or a helpdesk; ${N} suggests an answer and a person approves it before it is sent.
+export const SETUP_GUIDE = `${N} is a support agent. Customer messages arrive from Telegram, WhatsApp, Slack, a helpdesk or the chat box on a WooCommerce shop; ${N} suggests an answer and a person approves it before it is sent.
 
 Setup has two levels.
 Level 1, start answering (no code, a few minutes):
 - Channel: pick where customers message you. Telegram: use ${N}'s shared bot (one click) or your own bot from @BotFather. WhatsApp: ${N}'s shared number (connecting your own WhatsApp number isn't available yet). Slack: "Add to Slack". Helpdesk: paste its API key.
 - Teach: paste your website address (${N} reads the public pages), upload PDF/Word/text files, or type questions and answers. This is "Knowledge".
 - Try it: send a test message; a suggested answer from Knowledge appears in the inbox. Then you are live and get a support link and QR code.
+WooCommerce shops (no code, no GitHub, no Claude key; Level 2 isn't needed):
+- On Setup, Channel, "I use WooCommerce" shows the steps: install the plugin in WordPress (Plugins, Add Plugin), activate it, open ${N} in the WordPress menu, click Connect and approve. The shop needs an https:// address.
+- Products and pages such as shipping and returns are then read into Knowledge by themselves, and a chat box appears on the shop. Its look and on/off switch are on Integrations.
+- Order questions: ${N} looks an order up only when the customer gives its number and the matching email or phone.
+- Products not arriving: WordPress background jobs (WP-Cron) may be off; the web host can turn them on.
 Level 2, connect your app (for answers about orders and accounts, and bug fixes). Often done by a developer: "Send to my developer" makes an invite link.
 - GitHub: install the ${N} GitHub App on the repositories of your app.
 - App code: ${N} picks the main app (the one that talks to the database) by itself; if two look alike, you choose.

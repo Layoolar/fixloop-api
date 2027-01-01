@@ -489,10 +489,11 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 33: Setup path, docs and listing (§6)
 
-- [ ] "I use WooCommerce" tile in setup; done screen with synced count and "Try it" link
-- [ ] Plugin zip download until the WordPress.org listing is approved
-- [ ] WordPress.org readme (external service section, terms and privacy links), screenshots; founder submits the plugin
-- [ ] Docs page for shop owners; landing page section
+- [x] "I use WooCommerce" tile in setup; done screen with synced count and "Try it" link
+- [x] Plugin zip download until the WordPress.org listing is approved
+- [x] WordPress.org readme (external service section, terms and privacy links), screenshots
+- [ ] Founder submits the plugin to WordPress.org
+- [x] Docs page for shop owners; landing page section
 - [ ] Live test on a real staging shop (founder provides)
 
 ## Later (WooCommerce)

@@ -48,6 +48,12 @@ Short list. Details in [Deploy.md](Deploy.md).
 - Deploy the `assets/` folder next to `dist/` (the chat box script is read from it)
 - Open `https://api.chattaloop.com/chat/v1.js` in a browser: it must show the script
 - If a CDN or proxy sits in front of the API, let it pass the `Origin` and `X-Chattaloop-Visitor` headers
+- Live test on a real staging shop first, with WordPress 7.2 and WooCommerce 11.4 (the versions the plugin says it's tested with): install the zip, connect, sync, chat, order lookup, disconnect
+- Deploy the API before the frontend: the public WooCommerce pages and the plugin download go live with the frontend
+- Create the WordPress.org account `chattaloop`, or change `Contributors` in the plugin's `readme.txt` to yours
+- Finish the privacy policy and terms (marked draft today): WordPress.org reviewers open both links
+- Submit `fixloop-wordpress/dist/chattaloop-for-woocommerce.zip` at wordpress.org/plugins/developers/add (build it with `composer zip`)
+- After approval: upload the plugin and the images in `.wordpress-org/` (steps in the plugin's README), then set `listing` in the frontend's `src/lib/plugin.ts`
 
 ## Business
 - Real prices on the landing page (they're placeholders today)

@@ -35,10 +35,12 @@ const LEVEL: Record<SetupStep["key"], 1 | 2> = { telegram: 1, knowledge: 1, try_
 
 export interface SetupStatus {
   steps: SetupStep[];
-  /** Every step of both levels is done. */
+  /** Every step of both levels is done. A shop needs Level 1 only, unless GitHub was connected too. */
   complete: boolean;
   /** Level 1 is done: customers can reach them and answers come from Knowledge. */
   live: boolean;
+  /** A WooCommerce shop is connected, so order questions are answered without Level 2. */
+  shop: boolean;
 }
 
 /** A database address is saved but the check couldn't use it ("Not configured" means there is none, which is fine). */
@@ -57,10 +59,11 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
       db.slackIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { teamName: true } }),
       db.helpdeskConnection.findFirst({ where: { workspaceId, status: "active" }, select: { kind: true } }),
       db.whatsAppIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { id: true } }),
-      db.shopConnection.findFirst({ where: { workspaceId, status: { not: "removed" }, chatEnabled: true }, select: { siteUrl: true } }),
+      db.shopConnection.findFirst({ where: { workspaceId, status: { not: "removed" } }, select: { siteUrl: true, chatEnabled: true } }),
     ]),
   ]);
-  const [slackActive, helpdeskActive, whatsappActive, shopChat] = otherChannels;
+  const [slackActive, helpdeskActive, whatsappActive, shop] = otherChannels;
+  const shopChat = shop?.chatEnabled ? shop : null;
   const enabled = repos.filter((r) => r.enabled);
   const home = enabled.find((r) => r.isInvestigationHome);
   const steps: Draft[] = [];
@@ -241,5 +244,6 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
 
   const out = steps.map((st) => ({ ...st, level: LEVEL[st.key] }));
   const channel = out[0]!;
-  return { steps: out, complete: out.every((st) => st.state === "done"), live: channel.state === "done" && out.filter((st) => st.level === 1).every((st) => st.state === "done") };
+  const live = channel.state === "done" && out.filter((st) => st.level === 1).every((st) => st.state === "done");
+  return { steps: out, complete: out.every((st) => st.state === "done") || (live && !!shop && !installs.length), live, shop: !!shop };
 }

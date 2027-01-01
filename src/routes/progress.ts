@@ -21,7 +21,8 @@ export function progressRoutes(deps: AppDeps): Router {
       company: w.name,
       live: s.live,
       complete: s.complete,
-      steps: s.steps.map((st) => ({ key: st.key, level: st.level, state: st.state, detail: st.detail })),
+      // A finished shop never needed the app steps, so they aren't shown as open.
+      steps: s.steps.filter((st) => !s.complete || st.state === "done").map((st) => ({ key: st.key, level: st.level, state: st.state, detail: st.detail })),
     });
   });
 
