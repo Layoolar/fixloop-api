@@ -33,6 +33,9 @@ importers:
       jose:
         specifier: ^6.3.1
         version: 6.3.1
+      libsodium-wrappers:
+        specifier: ^0.9.0
+        version: 0.9.0
       mammoth:
         specifier: ^1.13.1
         version: 1.13.1
@@ -1165,6 +1168,12 @@ packages:
   levn@0.4.1:
     resolution: {integrity: sha512-+bT2uH4E5LGE7h/n3evcS/sQlJXCpIp6ym8OWJ5eV6+67Dsql/LaaT7qJBAt2rzfoa/5QBGBhxDix1dMt2kQKQ==}
     engines: {node: '>= 0.8.0'}
+
+  libsodium-wrappers@0.9.0:
+    resolution: {integrity: sha512-TxEwZrW4c8j2kITM46RDRgxuhurFXoqI9PrPox1P0nhy4t0WzLqpbXyDU6SslDe0OoInKNXaMaW4y0DBA+f87w==}
+
+  libsodium@0.9.0:
+    resolution: {integrity: sha512-t5py6C4TgC4k003YJi95NC0jFmLDTTfE37Wlmy/nURgKMArNHdse2VFHxtmy1dBzMcl0CONJNJ8WtysesjrWUQ==}
 
   lie@3.3.0:
     resolution: {integrity: sha512-UaiMJzeWRlEujzAuw5LokY1L5ecNQYZKfmyZ9L7wDHb/p5etKaxXhohBcrw0EYby+G/NA52vRSN4N39dxHAIwQ==}
@@ -2828,6 +2837,12 @@ snapshots:
     dependencies:
       prelude-ls: 1.2.1
       type-check: 0.4.0
+
+  libsodium-wrappers@0.9.0:
+    dependencies:
+      libsodium: 0.9.0
+
+  libsodium@0.9.0: {}
 
   lie@3.3.0:
     dependencies:

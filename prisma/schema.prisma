@@ -59,6 +59,7 @@ model Workspace {
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
+  setupSessions SetupOAuthSession[]
   telegram      TelegramIntegration[]
   conversations Conversation[]
   messages      Message[]
@@ -632,6 +633,7 @@ enum TaskType {
   investigate
   fix
   connection_test
+  db_setup
 }
 
 enum TaskMode {
@@ -654,6 +656,22 @@ enum PrStatus {
   open
   closed
   merged
+}
+
+/// A short-lived sign-in to a database host (Supabase) during setup: used to make a read-only
+/// login, then deleted. Expires after 20 minutes.
+model SetupOAuthSession {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  provider       String
+  repositoryId   String
+  accessTokenEnc String
+  expiresAt      DateTime
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([expiresAt])
 }
 
 model Task {

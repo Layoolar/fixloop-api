@@ -14,6 +14,8 @@ import { GitHubError } from "../integrations/github/client.js";
 import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
 import { helperFileUrl, pickHome, startConnectionTest } from "../setup/auto.js";
 import { looksSealed, SAVABLE_SECRETS } from "../setup/secrets.js";
+import { dbSetupStatus, startDbSetup } from "../setup/db-setup.js";
+import { supabaseEnabled } from "../config.js";
 
 const STATE_TTL_SECONDS = 15 * 60;
 
@@ -243,10 +245,10 @@ export function githubRoutes(deps: AppDeps): Router {
     const inst = Number(repo.installation.installationId);
     try {
       const [publicKey, names] = await Promise.all([github.getSecretsPublicKey(inst, repo.fullName), github.listSecretNames(inst, repo.fullName)]);
-      res.json({ canWrite: true, publicKey, saved: names.filter((n) => (SAVABLE_SECRETS as readonly string[]).includes(n)) });
+      res.json({ canWrite: true, publicKey, saved: names.filter((n) => (SAVABLE_SECRETS as readonly string[]).includes(n)), dbSetup: await dbSetupStatus(deps, repo.id), supabase: supabaseEnabled(config) });
     } catch (err) {
       if (err instanceof GitHubError && (err.status === 403 || err.status === 404)) {
-        res.json({ canWrite: false, publicKey: null, saved: null, secretsPageUrl: `https://github.com/${repo.fullName}/settings/secrets/actions/new` });
+        res.json({ canWrite: false, publicKey: null, saved: null, dbSetup: await dbSetupStatus(deps, repo.id), supabase: supabaseEnabled(config), secretsPageUrl: `https://github.com/${repo.fullName}/settings/secrets/actions/new` });
         return;
       }
       throw err;
@@ -271,6 +273,16 @@ export function githubRoutes(deps: AppDeps): Router {
     }
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "github.secret_saved", targetType: "repository", targetId: repo.id, metadata: { name } });
     res.json({ ok: true, name });
+  });
+
+  // Database without SQL: after the owner URL is saved (sealed), a job in the customer's runner
+  // makes a read-only login; we relay its sealed URL and delete the owner secret.
+  r.post("/repositories/:id/db-setup", async (req, res) => {
+    const a = requireCan(req, "repos");
+    const body = z.object({ schemas: z.array(z.string().regex(/^[A-Za-z_][A-Za-z0-9_$]{0,62}$/)).min(1).max(20).optional() }).strict().parse(req.body ?? {});
+    const repo = await repoWithInstall(a.workspaceId, String(req.params.id));
+    const task = await startDbSetup(deps, repo, { type: "user", id: a.userId }, body.schemas);
+    res.status(202).json({ task: serializeTask(task), dbSetup: await dbSetupStatus(deps, repo.id), supabase: supabaseEnabled(config) });
   });
 
   r.post("/installations/:id/sync", async (req, res) => {

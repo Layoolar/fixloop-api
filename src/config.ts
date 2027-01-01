@@ -50,6 +50,9 @@ const schema = z.object({
   SLACK_CLIENT_ID: z.string().default("").transform((s) => s.trim()),
   SLACK_CLIENT_SECRET: z.string().default("").transform((s) => s.trim()),
   SLACK_SIGNING_SECRET: z.string().default("").transform((s) => s.trim()),
+  // "Connect Supabase" (database without SQL): an OAuth app on Supabase. Both or none.
+  SUPABASE_OAUTH_CLIENT_ID: z.string().default("").transform((s) => s.trim()),
+  SUPABASE_OAUTH_CLIENT_SECRET: z.string().default("").transform((s) => s.trim()),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
   GITHUB_APP_PRIVATE_KEY: z.string().default("").transform(normalizePem),
@@ -90,8 +93,14 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   if (sl !== 0 && sl !== 3) {
     throw new Error("Invalid configuration:\n  - SLACK_*: set all three (CLIENT_ID, CLIENT_SECRET, SIGNING_SECRET) or none");
   }
+  if (!cfg.SUPABASE_OAUTH_CLIENT_ID !== !cfg.SUPABASE_OAUTH_CLIENT_SECRET) {
+    throw new Error("Invalid configuration:\n  - SUPABASE_OAUTH_*: set both (CLIENT_ID, CLIENT_SECRET) or none");
+  }
   return cfg;
 }
+
+/** "Connect Supabase" is set up on this server. */
+export const supabaseEnabled = (c: Pick<Config, "SUPABASE_OAUTH_CLIENT_ID">) => c.SUPABASE_OAUTH_CLIENT_ID !== "";
 
 /** Chattaloop's own Slack app is set up on this server ("Add to Slack"). */
 export const slackOneClickEnabled = (c: Pick<Config, "SLACK_CLIENT_ID">) => c.SLACK_CLIENT_ID !== "";

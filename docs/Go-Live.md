@@ -13,12 +13,16 @@ Short list. Details in [Deploy.md](Deploy.md).
 - `ENCRYPTION_KEY`, `SESSION_SECRET`: new random values, never the dev ones
 - `ANTHROPIC_API_KEY`: sorting messages and quick answers
 - `QUICK_ANSWER_MODEL`: Opus 5.5 by default; Haiku to save money
-- `ACTION_REF`: the commit SHA of the released fixloop-actions
+- `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 25 or later: `cea0906`)
 
 ## GitHub
 - Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`
 - Put its App ID, slug, private key, client ID, client secret and webhook secret in `.env`
 - App permissions: add **Secrets: Read and write** (lets customers save keys from the Setup page; optional, a fallback exists)
+
+## Database helpers
+- Supabase: create an OAuth app (supabase.com → your organization → OAuth Apps), scopes Projects read + Database write, redirect `https://api.chattaloop.com/api/supabase/callback`; set `SUPABASE_OAUTH_CLIENT_ID` and `SUPABASE_OAUTH_CLIENT_SECRET`
+- Neon (optional): apply to Neon's partner program for OAuth; until then Neon users paste the address once
 
 ## Channels
 - Telegram: shared bot token from @BotFather (`TELEGRAM_SHARED_BOT_TOKEN`), privacy mode off

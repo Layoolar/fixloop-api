@@ -410,13 +410,13 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 25: Database without SQL (§7 phase 5)
 
-- [ ] Paste once: the owner address is saved as a temporary GitHub secret (sealed); a one-time `db_setup` job in the customer's GitHub creates the read-only user, saves its address as `FIXLOOP_DATABASE_URL` (sealed in the runner with the repo's public key, relayed by us) and deletes the temporary secret
-- [ ] Supabase sign-in (partner OAuth): create the read-only role through their API, save the address to GitHub. Check what Supabase's OAuth allows first
-- [ ] Neon sign-in (partner OAuth): the same. Check what Neon's OAuth allows first
-- [ ] "Go deeper" page: one card each for the database, fixes, logs, issue trackers and the team (invite teammates, team group with Approve buttons), each showing done or not
-- [ ] "Fixes as pull requests" card: a deep link to the Actions setting with a screenshot; detect the setting if GitHub allows it
-- [ ] Log-tool and tracker keys saved with the same sealed flow
-- [ ] Tests for the `db_setup` task (Action side: the owner address is never printed, the temporary secret is removed, failure leaves no user behind)
+- [x] Paste once: the owner address is saved as a temporary GitHub secret (sealed); a one-time `db_setup` job in the customer's GitHub creates the read-only user, saves its address as `FIXLOOP_DATABASE_URL` (sealed in the runner with the repo's public key, relayed by us) and deletes the temporary secret
+- [x] Supabase sign-in (partner OAuth): create the read-only role through their API, save the address to GitHub. Check what Supabase's OAuth allows first (OAuth apps with Database write can run SQL; needs `SUPABASE_OAUTH_CLIENT_ID/SECRET`)
+- [ ] Neon sign-in (partner OAuth): the same. Check what Neon's OAuth allows first (blocked: Neon's OAuth is only for approved partners; Neon users use "paste once" meanwhile)
+- [x] "Go deeper" page: one card each for the database, fixes, logs, issue trackers and the team (invite teammates, team group with Approve buttons), each showing done or not
+- [x] "Fixes as pull requests" card: a deep link to the Actions setting with a picture of the setting (detecting it needs the Administration permission, so it isn't detected)
+- [x] Log-tool and tracker keys saved with the same sealed flow
+- [x] Tests for the `db_setup` task (Action side: the owner address is never printed, the temporary secret is removed, failure leaves no user behind)
 
 ## Phase 26: Chattaloop's Claude for trials (§7 phase 6)
 

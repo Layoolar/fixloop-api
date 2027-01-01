@@ -12,6 +12,7 @@ import type { RateLimiter } from "./lib/rate-limit.js";
 import type { OidcVerifier } from "./tasks/oidc.js";
 import type { CrawlIo } from "./knowledge/crawl.js";
 import type { QuickAnswerClient } from "./replies/quick.js";
+import type { SupabaseApi } from "./integrations/supabase/client.js";
 
 /**
  * Everything the app needs from the outside world. Tests pass fakes for external services.
@@ -40,6 +41,8 @@ export interface AppDeps {
   crawlIo?: CrawlIo;
   /** Writes quick answers from Knowledge on our side; absent without a model key. */
   quickAnswers?: QuickAnswerClient;
+  /** Supabase Management API ("Connect Supabase"); defaults to the real one. */
+  supabase?: SupabaseApi;
   /** Shared request counter; tests pass their own. */
   rateLimiter?: RateLimiter;
 }

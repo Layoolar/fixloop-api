@@ -64,9 +64,11 @@ export class FakeGitHub implements GitHubApi {
   /** Repos where the App has the Secrets permission. */
   secretsAllowed = new Set<string>();
   secrets = new Map<string, Map<string, { encryptedValue: string; keyId: string }>>();
+  /** The repo's sealing key (base64); tests that open sealed values set a real one. */
+  publicKey = Buffer.alloc(32, 3).toString("base64");
   async getSecretsPublicKey(_id: number, fullName: string) {
     if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
-    return { keyId: "key-1", key: Buffer.alloc(32, 3).toString("base64") };
+    return { keyId: "key-1", key: this.publicKey };
   }
   async listSecretNames(_id: number, fullName: string) {
     if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);

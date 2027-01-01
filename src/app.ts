@@ -21,6 +21,7 @@ import { cliRoutes } from "./routes/cli.js";
 import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
 import { connectionRoutes } from "./routes/connections.js";
+import { supabaseRoutes } from "./routes/supabase.js";
 import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
 
 declare global {
@@ -102,6 +103,7 @@ export function createApp(deps: AppDeps) {
   app.use("/api/webhooks/telegram", telegramWebhookRoutes(deps));
   app.use("/api/webhooks", channelWebhookRoutes(deps));
   app.use("/api/connections", connectionRoutes(deps));
+  app.use("/api/supabase", supabaseRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));
   app.use("/api/tasks", taskRoutes(deps));

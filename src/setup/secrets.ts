@@ -7,10 +7,13 @@ export const SAVABLE_SECRETS = [
   "ANTHROPIC_API_KEY",
   "CLAUDE_CODE_OAUTH_TOKEN",
   "FIXLOOP_DATABASE_URL",
+  // Used once by the db_setup job to make a read-only login, then deleted.
+  "FIXLOOP_DB_OWNER_URL",
   "FIXLOOP_PROXY_TOKEN",
   "SENTRY_AUTH_TOKEN",
   "DATADOG_API_KEY",
   "DATADOG_APP_KEY",
+  "LOKI_TOKEN",
   "BETTERSTACK_API_TOKEN",
 ] as const;
 export type SavableSecret = (typeof SAVABLE_SECRETS)[number];
@@ -28,8 +31,7 @@ export function looksSealed(value: string): boolean {
   if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(value)) return false;
   const bytes = Buffer.from(value, "base64");
   if (bytes.length <= SEAL_OVERHEAD) return false;
-  // Obvious plaintext that happens to be valid base64 characters (e.g. a long token without dashes).
-  if (/^(sk|xox|ghp|gho|github|postgres|eyJ)/i.test(value)) return false;
+  // (Keys and addresses contain '-', '_', ':' or '.', which base64 doesn't; a random sealed box can start with any letters.)
   // Sealed output is random: printable-ASCII-only bytes are plaintext that was base64 encoded.
   const printable = bytes.every((b) => b >= 0x20 && b < 0x7f);
   return !printable;
