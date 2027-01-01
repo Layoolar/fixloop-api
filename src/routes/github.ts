@@ -13,6 +13,7 @@ import { requireCan } from "../auth/roles.js";
 import { GitHubError } from "../integrations/github/client.js";
 import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
 import { helperFileUrl, pickHome, startConnectionTest } from "../setup/auto.js";
+import { looksSealed, SAVABLE_SECRETS } from "../setup/secrets.js";
 
 const STATE_TTL_SECONDS = 15 * 60;
 
@@ -224,6 +225,52 @@ export function githubRoutes(deps: AppDeps): Router {
     if (!repo) throw notFound();
     const dispatched = await startConnectionTest(deps, repo, { type: "user", id: a.userId });
     res.status(201).json({ task: serializeTask(dispatched) });
+  });
+
+  // ---- Save to GitHub from the browser (Easy-Setup-Plan §4.2) ----
+
+  async function repoWithInstall(workspaceId: string, id: string) {
+    const repo = await db.repository.findFirst({ where: { id, workspaceId, enabled: true, installation: { status: "active" } }, include: { installation: true } });
+    if (!repo) throw notFound();
+    return repo;
+  }
+
+  // The public key to seal with, and which of our secrets are already saved. Without the
+  // optional Secrets permission this says so, and the page links to GitHub's own secret page.
+  r.get("/repositories/:id/secrets", async (req, res) => {
+    const a = requireCan(req, "repos");
+    const repo = await repoWithInstall(a.workspaceId, String(req.params.id));
+    const inst = Number(repo.installation.installationId);
+    try {
+      const [publicKey, names] = await Promise.all([github.getSecretsPublicKey(inst, repo.fullName), github.listSecretNames(inst, repo.fullName)]);
+      res.json({ canWrite: true, publicKey, saved: names.filter((n) => (SAVABLE_SECRETS as readonly string[]).includes(n)) });
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 403 || err.status === 404)) {
+        res.json({ canWrite: false, publicKey: null, saved: null, secretsPageUrl: `https://github.com/${repo.fullName}/settings/secrets/actions/new` });
+        return;
+      }
+      throw err;
+    }
+  });
+
+  // Relays a value the browser already sealed. Anything that doesn't look sealed is refused, and
+  // the body is never logged or stored.
+  r.put("/repositories/:id/secrets/:name", async (req, res) => {
+    const a = requireCan(req, "repos");
+    const name = String(req.params.name);
+    if (!(SAVABLE_SECRETS as readonly string[]).includes(name)) throw badRequest("That secret name can't be saved from here", "secret_name_not_allowed");
+    const body = z.object({ encryptedValue: z.string().min(1).max(70_000), keyId: z.string().min(1).max(100) }).strict().safeParse(req.body);
+    if (!body.success || !looksSealed(body.data.encryptedValue)) throw badRequest("Only values locked in your browser can be saved. Reload the page and try again.", "not_sealed");
+    const repo = await repoWithInstall(a.workspaceId, String(req.params.id));
+    try {
+      await github.putSecret(Number(repo.installation.installationId), repo.fullName, name, body.data.encryptedValue, body.data.keyId);
+    } catch (err) {
+      if (err instanceof GitHubError && (err.status === 403 || err.status === 404)) throw new HttpError(409, "secrets_permission_missing", "GitHub didn't allow saving secrets. Add it on GitHub's secret page instead.");
+      if (err instanceof GitHubError && err.status === 422) throw badRequest("GitHub refused the value. Reload the page and try again.", "secret_rejected");
+      throw err;
+    }
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "github.secret_saved", targetType: "repository", targetId: repo.id, metadata: { name } });
+    res.json({ ok: true, name });
   });
 
   r.post("/installations/:id/sync", async (req, res) => {

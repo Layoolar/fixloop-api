@@ -398,15 +398,15 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 24: Save to GitHub from the browser (§7 phase 4)
 
-- [ ] GitHub App: optional Secrets read and write permission (founder updates the App); everything still works without it
-- [ ] API: repository public key and secret-name listing through the installation; a relay endpoint that accepts only sealed values and never logs them
-- [ ] Browser sealing with libsodium sealed box (GitHub's documented method); the value never reaches our API unsealed
-- [ ] Ticks per secret from the names GitHub lists
-- [ ] Claude step offers three choices: our Claude for the trial (Phase 26), your own API key (default), your Claude subscription (under "Advanced", terminal)
-- [ ] Guided Anthropic key: a button to Anthropic's key page, a paste box, saved with the sealed flow
-- [ ] Fallback without the permission: a link to GitHub's secret page, with copy buttons for the name
-- [ ] Trust page and docs: "your browser locks it with GitHub's lock", and the caveat that the page code comes from us
-- [ ] Tests: the relay rejects unsealed-looking input, nothing is logged, tenant isolation on the public-key and relay endpoints
+- [x] GitHub App: optional Secrets read and write permission (founder updates the App); everything still works without it
+- [x] API: repository public key and secret-name listing through the installation; a relay endpoint that accepts only sealed values and never logs them
+- [x] Browser sealing with libsodium sealed box (GitHub's documented method); the value never reaches our API unsealed
+- [x] Ticks per secret from the names GitHub lists
+- [x] Claude step offers three choices: our Claude for the trial (Phase 26), your own API key (default), your Claude subscription (under "Advanced", terminal)
+- [x] Guided Anthropic key: a button to Anthropic's key page, a paste box, saved with the sealed flow
+- [x] Fallback without the permission: a link to GitHub's secret page, with copy buttons for the name
+- [x] Trust page and docs: "your browser locks it with GitHub's lock", and the caveat that the page code comes from us
+- [x] Tests: the relay rejects unsealed-looking input, nothing is logged, tenant isolation on the public-key and relay endpoints
 
 ## Phase 25: Database without SQL (§7 phase 5)
 

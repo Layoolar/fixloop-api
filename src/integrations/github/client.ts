@@ -46,6 +46,13 @@ export interface GitHubApi {
   /** Issue tracker (needs the Issues read and write permission on the App). */
   createIssue(installationId: number, fullName: string, issue: { title: string; body: string }): Promise<{ number: number; url: string }>;
   commentOnIssue(installationId: number, fullName: string, number: number, body: string): Promise<void>;
+  /** The repo's Actions public key, for sealing secrets (Secrets read permission). */
+  getSecretsPublicKey(installationId: number, fullName: string): Promise<{ keyId: string; key: string }>;
+  /** Names of the repo's Actions secrets (never values). */
+  listSecretNames(installationId: number, fullName: string): Promise<string[]>;
+  /** Saves an already sealed value (Secrets write permission). */
+  putSecret(installationId: number, fullName: string, name: string, encryptedValue: string, keyId: string): Promise<void>;
+  deleteSecret(installationId: number, fullName: string, name: string): Promise<void>;
 }
 
 export class GitHubError extends Error {
@@ -209,6 +216,32 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
     async commentOnIssue(installationId, fullName, number, body) {
       const token = await installationToken(installationId);
       await request("POST", `/repos/${fullName}/issues/${number}/comments`, token, { body });
+    },
+
+    async getSecretsPublicKey(installationId, fullName) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ key_id: string; key: string }>("GET", `/repos/${fullName}/actions/secrets/public-key`, token);
+      return { keyId: data.key_id, key: data.key };
+    },
+
+    async listSecretNames(installationId, fullName) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ secrets: Array<{ name: string }> }>("GET", `/repos/${fullName}/actions/secrets?per_page=100`, token);
+      return data.secrets.map((s) => s.name);
+    },
+
+    async putSecret(installationId, fullName, name, encryptedValue, keyId) {
+      const token = await installationToken(installationId);
+      await request("PUT", `/repos/${fullName}/actions/secrets/${encodeURIComponent(name)}`, token, { encrypted_value: encryptedValue, key_id: keyId });
+    },
+
+    async deleteSecret(installationId, fullName, name) {
+      const token = await installationToken(installationId);
+      try {
+        await request("DELETE", `/repos/${fullName}/actions/secrets/${encodeURIComponent(name)}`, token);
+      } catch (err) {
+        if (!(err instanceof GitHubError && err.status === 404)) throw err;
+      }
     },
 
     async exchangeOAuthCode(code) {

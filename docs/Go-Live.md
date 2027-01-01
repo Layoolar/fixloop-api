@@ -18,6 +18,7 @@ Short list. Details in [Deploy.md](Deploy.md).
 ## GitHub
 - Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`
 - Put its App ID, slug, private key, client ID, client secret and webhook secret in `.env`
+- App permissions: add **Secrets: Read and write** (lets customers save keys from the Setup page; optional, a fallback exists)
 
 ## Channels
 - Telegram: shared bot token from @BotFather (`TELEGRAM_SHARED_BOT_TOKEN`), privacy mode off

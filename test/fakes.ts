@@ -61,6 +61,25 @@ export class FakeGitHub implements GitHubApi {
     this.issues.push({ fullName, number, ...issue, comments: [] });
     return { number, url: `https://github.com/${fullName}/issues/${number}` };
   }
+  /** Repos where the App has the Secrets permission. */
+  secretsAllowed = new Set<string>();
+  secrets = new Map<string, Map<string, { encryptedValue: string; keyId: string }>>();
+  async getSecretsPublicKey(_id: number, fullName: string) {
+    if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    return { keyId: "key-1", key: Buffer.alloc(32, 3).toString("base64") };
+  }
+  async listSecretNames(_id: number, fullName: string) {
+    if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    return [...(this.secrets.get(fullName)?.keys() ?? [])];
+  }
+  async putSecret(_id: number, fullName: string, name: string, encryptedValue: string, keyId: string) {
+    if (!this.secretsAllowed.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    if (!this.secrets.has(fullName)) this.secrets.set(fullName, new Map());
+    this.secrets.get(fullName)!.set(name, { encryptedValue, keyId });
+  }
+  async deleteSecret(_id: number, fullName: string, name: string) {
+    this.secrets.get(fullName)?.delete(name);
+  }
   async commentOnIssue(_id: number, fullName: string, number: number, body: string) {
     this.issues.find((i) => i.fullName === fullName && i.number === number)?.comments.push(body);
   }
