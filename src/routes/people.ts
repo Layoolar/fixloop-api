@@ -4,9 +4,12 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, conflict, notFound } from "../lib/errors.js";
 import type { Db } from "../db.js";
+import { sha256 } from "../lib/crypto.js";
+import { CLIENT_INVITE_TTL_MS, newInviteCode } from "../integrations/telegram/shared.js";
 
 // Clients (companies the customer supports), chats (which group belongs to which client) and the
 // people directory. Any member can change them: they are everyday support work, and every change
@@ -16,6 +19,8 @@ const clientBody = z
   .object({
     name: z.string().trim().min(1).max(120),
     externalRef: z.string().trim().max(200).nullable().optional(),
+    /** Instant acknowledgement in this client's chats: true/false, or null to follow the workspace. */
+    ackEnabled: z.boolean().nullable().optional(),
   })
   .strict();
 
@@ -41,6 +46,7 @@ export function serializeClient(c: Client & { _count?: { conversations: number; 
     id: c.id,
     name: c.name,
     externalRef: c.externalRef,
+    ackEnabled: c.ackEnabled,
     chats: c._count?.conversations ?? undefined,
     people: c._count?.contacts ?? undefined,
     createdAt: c.createdAt,
@@ -87,7 +93,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.post("/clients", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = clientBody.parse(req.body);
     try {
       const c = await db.client.create({ data: { workspaceId: a.workspaceId, name: body.name, externalRef: body.externalRef || null } });
@@ -100,20 +106,24 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/clients/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = clientBody.partial().strict().parse(req.body);
     const c = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Client not found");
     const updated = await db.client.update({
       where: { id: c.id },
-      data: { ...(body.name ? { name: body.name } : {}), ...(body.externalRef !== undefined ? { externalRef: body.externalRef || null } : {}) },
+      data: {
+        ...(body.name ? { name: body.name } : {}),
+        ...(body.externalRef !== undefined ? { externalRef: body.externalRef || null } : {}),
+        ...(body.ackEnabled !== undefined ? { ackEnabled: body.ackEnabled } : {}),
+      },
     });
     await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.updated", targetType: "client", targetId: c.id, metadata: { fields: Object.keys(body) } });
     res.json({ client: serializeClient(updated) });
   });
 
   r.delete("/clients/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const c = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Client not found");
     // Linked chats and people are unlinked (SetNull), not deleted.
@@ -123,12 +133,40 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   // ---- Chats ----
+  // A link the client's owner shares with their team. Anyone who opens it within 7 days counts as this client's staff.
+  r.post("/clients/:id/invite-link", async (req, res) => {
+    const a = requireCan(req, "directory");
+    const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!client) throw notFound("Client not found");
+    const bot = await db.telegramIntegration.findFirst({ where: { workspaceId: a.workspaceId, status: "active" } });
+    if (!bot) throw conflict("Connect Telegram first", "no_bot");
+    const code = newInviteCode();
+    const expiresAt = new Date(Date.now() + CLIENT_INVITE_TTL_MS);
+    await db.clientInvite.create({ data: { workspaceId: a.workspaceId, clientId: client.id, integrationId: bot.id, codeHash: sha256(code), createdByUserId: a.userId, expiresAt } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.invite_created", targetType: "client", targetId: client.id });
+    res.status(201).json({ url: `https://t.me/${bot.botUsername}?start=${code}`, expiresAt });
+  });
+
+  // Turn off every invite link of this client (people already linked stay linked).
+  r.delete("/clients/:id/invite-links", async (req, res) => {
+    const a = requireCan(req, "directory");
+    const client = await db.client.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
+    if (!client) throw notFound("Client not found");
+    const { count } = await db.clientInvite.updateMany({ where: { clientId: client.id, revokedAt: null }, data: { revokedAt: new Date() } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "client.invites_revoked", targetType: "client", targetId: client.id, metadata: { count } });
+    res.json({ revoked: count });
+  });
+
   r.get("/conversations", async (req, res) => {
     const a = auth(req);
     const type = z.enum(["group", "private"]).optional().parse(req.query.type);
     const chats = await db.conversation.findMany({
       // Chats of a disconnected bot are history (their issues stay); only live chats can be linked.
-      where: { workspaceId: a.workspaceId, integration: { status: { not: "removed" } }, ...(type ? { chatType: type } : {}) },
+      where: {
+        workspaceId: a.workspaceId,
+        OR: [{ integration: { status: { not: "removed" } } }, { slack: { status: { not: "removed" } } }, { helpdesk: { status: { not: "removed" } } }],
+        ...(type ? { chatType: type } : {}),
+      },
       orderBy: { lastMessageAt: "desc" },
       take: 200,
       include: { client: true, _count: { select: { issues: { where: { status: { notIn: ["resolved", "closed"] } } } } } },
@@ -136,6 +174,7 @@ export function peopleRoutes(deps: AppDeps): Router {
     res.json({
       conversations: chats.map((c) => ({
         id: c.id,
+        source: c.source,
         chatType: c.chatType,
         title: c.title ?? c.endUserName,
         audience: c.audience,
@@ -147,7 +186,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/conversations/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = conversationPatch.parse(req.body);
     const c = await db.conversation.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Chat not found");
@@ -167,7 +206,7 @@ export function peopleRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/contacts/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "directory");
     const body = contactPatch.parse(req.body);
     const c = await db.contact.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!c) throw notFound("Person not found");

@@ -56,7 +56,7 @@ export function sharingRule(d: TrustDecision, scopeHint: string | null): string 
     default:
       return (
         "The reporter is not verified. Only discuss data you can tie to them with confidence (they gave an email, order id or similar that matches their records); " +
-        "otherwise set identity_verified=false and reveal no account details. If the evidence suggests who they are, say so in hypotheses so a support agent can confirm it."
+        "otherwise set identity_verified=false and reveal no account details. If the evidence suggests who they are, fill identity so a support agent can confirm it."
       );
   }
 }
@@ -67,6 +67,10 @@ export interface ReporterContext {
   client: { name: string; ref: string | null } | null;
   customer_ref: string | null;
   sharing: string;
+  /** The person who opened the issue. */
+  reporter: { name: string | null; telegram_id: string | null; username: string | null };
+  /** How the customer's database records chat users, if the customer said. */
+  identity_lookup: string | null;
   people: Array<{ name: string | null; ref: string; username: string | null; role: string; client: string | null; verified: boolean }>;
 }
 
@@ -77,7 +81,7 @@ export async function reporterContext(
 ): Promise<ReporterContext> {
   const [conversation, workspace, senders] = await Promise.all([
     db.conversation.findUniqueOrThrow({ where: { id: issue.conversationId }, include: { client: true } }),
-    db.workspace.findUniqueOrThrow({ where: { id: issue.workspaceId }, select: { clientScopeHint: true } }) as Promise<Pick<Workspace, "clientScopeHint">>,
+    db.workspace.findUniqueOrThrow({ where: { id: issue.workspaceId }, select: { clientScopeHint: true, identityLookupHint: true } }) as Promise<Pick<Workspace, "clientScopeHint" | "identityLookupHint">>,
     db.message.findMany({
       where: { issueId: issue.id, workspaceId: issue.workspaceId, direction: "inbound", senderRef: { not: null } },
       orderBy: { sentAt: "asc" },
@@ -86,7 +90,7 @@ export async function reporterContext(
   ]);
   const refs = [...new Set(senders.map((s) => s.senderRef!))];
   const contacts = refs.length
-    ? await db.contact.findMany({ where: { workspaceId: issue.workspaceId, source: "telegram", externalRef: { in: refs } }, include: { client: true } })
+    ? await db.contact.findMany({ where: { workspaceId: issue.workspaceId, source: conversation.source, externalRef: { in: refs } }, include: { client: true } })
     : [];
   const byRef = new Map(contacts.map((c) => [c.externalRef, c]));
   // The person who opened the issue decides in a private chat; in a group the chat decides.
@@ -97,6 +101,8 @@ export async function reporterContext(
     client: decision.client,
     customer_ref: decision.customerRef,
     sharing: sharingRule(decision, workspace.clientScopeHint),
+    reporter: { name: byRef.get(refs[0] ?? "")?.displayName ?? null, telegram_id: refs[0] ?? null, username: byRef.get(refs[0] ?? "")?.username ?? null },
+    identity_lookup: workspace.identityLookupHint,
     people: refs.map((ref) => {
       const c = byRef.get(ref);
       return {

@@ -16,6 +16,8 @@ export const LIMITS = {
   modeTimeoutMs: { investigate: 20 * 60 * 1000, fix: 30 * 60 * 1000 },
   graceMs: 5 * 60 * 1000,
   maxTurns: { investigate: 30, fix: 60, connection_test: 2 },
+  /** A follow-up in an issue that was already investigated starts from the known facts. */
+  followUpMaxTurns: 12,
 } as const;
 
 // ---------- What the model must return (sent to the Action as a JSON schema) ----------
@@ -27,7 +29,7 @@ export const investigationModelOutput = z.object({
   facts: z.array(
     z.object({
       statement: z.string(),
-      evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: z.string() })),
+      evidence: z.array(z.object({ type: z.enum(["sql", "code", "log"]), ref: z.string() })),
     }),
   ),
   hypotheses: z.array(z.string()),
@@ -36,6 +38,16 @@ export const investigationModelOutput = z.object({
   suggested_next_step: z.string(),
   suggested_fix_repo: z.string().nullable(),
   identity_verified: z.boolean(),
+  // Who the reporter probably is, and the reply to send once a support agent confirms it. Null when not needed.
+  identity: z
+    .object({
+      candidates: z.array(z.object({ customer_ref: z.string(), name: z.string().nullable(), reason: z.string() })),
+      draft_if_verified: z.string().nullable(),
+    })
+    .nullable(),
+  // Systems without hub access: the repo of the system to continue in, and what to pass on. Null otherwise.
+  continue_in_repo: z.string().nullable(),
+  handoff_notes: z.string().nullable(),
 });
 
 /** Fix output produced by the agent (the Action adds diff, tests and PR facts itself). */
@@ -44,6 +56,8 @@ export const fixModelOutput = z.object({
   changed_because: z.string(),
   risks: z.array(z.string()),
   confident: z.boolean(),
+  // Cross-repo fixes (hub mode): repo full names in the order their PRs must be merged and deployed. Null for one repo.
+  merge_order: z.array(z.string()).nullable(),
 });
 
 // ---------- What the Action posts back (validated strictly) ----------
@@ -58,6 +72,17 @@ const queryRecord = z.object({
   duration_ms: z.number().int().min(0),
   error: str(500).nullable().optional(),
   rows: z.array(z.record(z.string(), z.unknown())).max(50).optional(),
+  // Which of a system's named databases (absent with one database).
+  database: str(40).nullable().optional(),
+});
+
+export const logQueryRecord = z.object({
+  id: str(20),
+  source: z.enum(["sentry", "datadog", "cloudwatch", "loki"]),
+  query: str(2000),
+  count: z.number().int().min(0),
+  duration_ms: z.number().int().min(0),
+  error: str(500).nullable(),
 });
 
 export const investigationResult = z.object({
@@ -67,7 +92,7 @@ export const investigationResult = z.object({
     .array(
       z.object({
         statement: str(1500),
-        evidence: z.array(z.object({ type: z.enum(["sql", "code"]), ref: str(500) })).max(10),
+        evidence: z.array(z.object({ type: z.enum(["sql", "code", "log"]), ref: str(500) })).max(10),
       }),
     )
     .max(25),
@@ -77,7 +102,20 @@ export const investigationResult = z.object({
   suggested_next_step: str(800),
   suggested_fix_repo: str(200).nullable(),
   identity_verified: z.boolean(),
+  // Optional: Actions released before this field leave it out.
+  identity: z
+    .object({
+      candidates: z.array(z.object({ customer_ref: str(200), name: str(200).nullable(), reason: str(500) })).max(3),
+      draft_if_verified: str(LIMITS.draftReplyChars).nullable(),
+    })
+    .nullable()
+    .optional(),
+  // Optional: Actions released before systems leave these out.
+  continue_in_repo: str(200).nullable().optional(),
+  handoff_notes: str(3000).nullable().optional(),
   queries: z.array(queryRecord).max(30),
+  // Optional: log and error searches run in the customer's Action (step 8). Older Actions leave it out.
+  log_queries: z.array(logQueryRecord).max(30).optional(),
   files_examined: z.array(str(400)).max(200),
 });
 
@@ -96,6 +134,13 @@ export const fixResult = z.object({
     .object({ number: z.number().int().positive(), url: z.string().url().max(500), branch: str(250), draft: z.boolean() })
     .nullable(),
   violations: z.array(str(400)).max(50).optional(),
+  // Cross-repo fixes: every PR of the change set, the main repo's included. Optional for older Actions.
+  pull_requests: z
+    .array(z.object({ repository: str(200), number: z.number().int().positive(), url: z.string().url().max(500), branch: str(250), merge_order: z.number().int().min(1).max(20) }))
+    .max(10)
+    .optional(),
+  // Changed files that define an API shape other services rely on (flagged for extra review).
+  contract_changes: z.array(str(400)).max(50).optional(),
 });
 
 export const connectionTestResult = z.object({

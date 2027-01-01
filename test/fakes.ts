@@ -1,6 +1,10 @@
+import { WhatsAppError, type WhatsAppApi } from "../src/integrations/whatsapp/client.js";
+import { SlackError, type SlackApi, type SlackChannel } from "../src/integrations/slack/client.js";
+import { HelpdeskError, type HelpdeskApi, type HelpdeskConn, type Ticket } from "../src/integrations/helpdesk/client.js";
+import { TrackerError, type TrackerApi } from "../src/integrations/trackers/client.js";
 import type { DispatchResult, GitHubApi, GitHubInstallationInfo, GitHubRepo } from "../src/integrations/github/client.js";
 import { GitHubError } from "../src/integrations/github/client.js";
-import type { TelegramApi } from "../src/integrations/telegram/client.js";
+import type { InlineButton, SendOptions, TelegramApi } from "../src/integrations/telegram/client.js";
 
 export class FakeGitHub implements GitHubApi {
   installations = new Map<number, { info: GitHubInstallationInfo; repos: GitHubRepo[] }>();
@@ -47,6 +51,23 @@ export class FakeGitHub implements GitHubApi {
   async listUserInstallationIds(token: string) {
     return this.oauthCodes.get(token.replace("user-token-", "")) ?? [];
   }
+  /** "repo base...head" -> status; anything not listed is "diverged". */
+  compares = new Map<string, "ahead" | "behind" | "identical" | "diverged">();
+  /** Repos where compare fails, as it does without the Contents permission. */
+  noCompare = new Set<string>();
+  issues: Array<{ fullName: string; number: number; title: string; body: string; comments: string[] }> = [];
+  async createIssue(_id: number, fullName: string, issue: { title: string; body: string }) {
+    const number = this.issues.length + 1;
+    this.issues.push({ fullName, number, ...issue, comments: [] });
+    return { number, url: `https://github.com/${fullName}/issues/${number}` };
+  }
+  async commentOnIssue(_id: number, fullName: string, number: number, body: string) {
+    this.issues.find((i) => i.fullName === fullName && i.number === number)?.comments.push(body);
+  }
+  async compareCommits(_id: number, fullName: string, base: string, head: string) {
+    if (this.noCompare.has(fullName)) throw new GitHubError("Resource not accessible by integration", 403);
+    return this.compares.get(`${fullName} ${base}...${head}`) ?? "diverged";
+  }
 }
 import { TelegramError } from "../src/integrations/telegram/client.js";
 
@@ -54,7 +75,10 @@ export const VALID_BOT_TOKEN = "1234567890:AAH_test_token_abcdefghijklmnopqrstuv
 
 export class FakeTelegram implements TelegramApi {
   webhooks = new Map<string, { url: string; secretToken: string }>();
-  sent: Array<{ token: string; chatId: string; text: string; replyToMessageId?: number }> = [];
+  sent: Array<{ token: string; chatId: string; text: string; replyToMessageId?: number; buttons?: InlineButton[][]; forceReply?: boolean; messageId?: number }> = [];
+  edits: Array<{ token: string; chatId: string; messageId: number; text: string; buttons?: InlineButton[][] }> = [];
+  answers: Array<{ callbackQueryId: string; text?: string; showAlert?: boolean }> = [];
+  webhookUpdates = new Map<string, string[]>();
   failSend = false;
   failSetWebhook = false;
   private nextMessageId = 1000;
@@ -68,17 +92,35 @@ export class FakeTelegram implements TelegramApi {
     if (token !== VALID_BOT_TOKEN && !token.startsWith("1234567890:")) throw new TelegramError("Unauthorized", 401);
     return { id: 1234567890, username: "fixloop_test_bot" };
   }
-  async setWebhook(token: string, opts: { url: string; secretToken: string }) {
+  async setWebhook(token: string, opts: { url: string; secretToken: string; allowedUpdates?: string[] }) {
     if (this.failSetWebhook) throw new TelegramError("bad webhook");
     this.webhooks.set(token, { url: opts.url, secretToken: opts.secretToken });
+    this.webhookUpdates.set(token, opts.allowedUpdates ?? []);
   }
   async deleteWebhook(token: string) {
     this.webhooks.delete(token);
   }
-  async sendMessage(token: string, opts: { chatId: string; text: string; replyToMessageId?: number }) {
+  async sendMessage(token: string, opts: SendOptions) {
     if (this.failSend) throw new TelegramError("Forbidden: bot was blocked by the user", 403);
-    this.sent.push({ token, ...opts });
-    return { messageId: this.nextMessageId++ };
+    const messageId = this.nextMessageId++;
+    // Only the fields a test set, so toEqual on plain sends keeps working.
+    const entry: (typeof this.sent)[number] = { token, chatId: opts.chatId, text: opts.text };
+    if (opts.replyToMessageId !== undefined) entry.replyToMessageId = opts.replyToMessageId;
+    if (opts.buttons) entry.buttons = opts.buttons;
+    if (opts.forceReply) entry.forceReply = true;
+    Object.defineProperty(entry, "messageId", { value: messageId, enumerable: false });
+    this.sent.push(entry);
+    return { messageId };
+  }
+  async editMessageText(token: string, opts: { chatId: string; messageId: number; text: string; buttons?: InlineButton[][] }) {
+    this.edits.push({ token, ...opts });
+  }
+  async answerCallbackQuery(_token: string, opts: { callbackQueryId: string; text?: string; showAlert?: boolean }) {
+    this.answers.push(opts);
+  }
+  /** Messages sent to one chat. */
+  to(chatId: string | number) {
+    return this.sent.filter((m) => m.chatId === String(chatId));
   }
 }
 
@@ -95,4 +137,116 @@ export function tgUpdate(opts: { chatId?: number; text?: string; messageId?: num
       text: opts.text ?? "My payment failed",
     },
   };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Slack, helpdesks, trackers (step 8)
+
+export const VALID_SLACK_TOKEN = "xoxb-test-valid-token";
+export const SLACK_SIGNING_SECRET = "slack-signing-secret-test-0123456789";
+
+export class FakeSlack implements SlackApi {
+  posts: Array<{ channel: string; text: string; threadTs?: string; buttons?: InlineButton[][]; ts: string }> = [];
+  updates: Array<{ channel: string; ts: string; text: string; buttons?: InlineButton[][] }> = [];
+  views: Array<{ triggerId: string; view: Record<string, unknown> }> = [];
+  ephemeral: Array<{ channel: string; user: string; text: string }> = [];
+  channels: SlackChannel[] = [
+    { id: "C0TEAM", name: "support-team", isPrivate: true, isShared: false },
+    { id: "C0ACME", name: "acme-shared", isPrivate: false, isShared: true },
+  ];
+  users = new Map<string, { name: string | null; email: string | null; isBot: boolean }>();
+  private seq = 1000;
+  async authTest(token: string) {
+    if (token !== VALID_SLACK_TOKEN) throw new SlackError("Slack refused the request (invalid_auth)", "invalid_auth");
+    return { teamId: "T_DEMO", teamName: "Demo Shop", botUserId: "U_BOT" };
+  }
+  async postMessage(_token: string, opts: { channel: string; text: string; threadTs?: string; buttons?: InlineButton[][] }) {
+    const ts = `1700000000.${String(++this.seq).padStart(6, "0")}`;
+    this.posts.push({ ...opts, ts });
+    return { ts };
+  }
+  async updateMessage(_token: string, opts: { channel: string; ts: string; text: string; buttons?: InlineButton[][] }) {
+    this.updates.push(opts);
+  }
+  async listChannels() {
+    return this.channels;
+  }
+  async userInfo(_token: string, userId: string) {
+    return this.users.get(userId) ?? { name: `User ${userId}`, email: null, isBot: false };
+  }
+  async openView(_token: string, triggerId: string, view: Record<string, unknown>) {
+    this.views.push({ triggerId, view });
+  }
+  async postEphemeral(_token: string, opts: { channel: string; user: string; text: string }) {
+    this.ephemeral.push(opts);
+  }
+  to(channel: string) {
+    return this.posts.filter((p) => p.channel === channel);
+  }
+}
+
+export class FakeHelpdesk implements HelpdeskApi {
+  tickets = new Map<string, Ticket>();
+  notes: Array<{ kind: string; ticketId: string; body: string }> = [];
+  failVerify = false;
+  async verify(conn: HelpdeskConn) {
+    if (this.failVerify) throw new HelpdeskError("Zendesk refused the credentials", 401);
+    return { name: "Agent Sam", ...(conn.kind === "intercom" ? { adminId: "991" } : {}) };
+  }
+  async fetchTicket(conn: HelpdeskConn, ticketId: string) {
+    const t = this.tickets.get(`${conn.kind}:${ticketId}`);
+    if (!t) throw new HelpdeskError("not found", 404);
+    return t;
+  }
+  async postNote(conn: HelpdeskConn, ticketId: string, body: string) {
+    this.notes.push({ kind: conn.kind, ticketId, body });
+    return { noteId: `n${this.notes.length}` };
+  }
+}
+
+export class FakeTrackers implements TrackerApi {
+  tickets: Array<{ kind: string; title: string; body: string; ref: string; comments: string[] }> = [];
+  async verify(kind: "linear" | "jira", creds: { apiKey?: string }) {
+    if (creds.apiKey?.startsWith("bad")) throw new TrackerError(`${kind} refused the credentials`, 401);
+    return { target: kind === "linear" ? "Engineering (ENG)" : "Support (SUP)" };
+  }
+  async createTicket(kind: "linear" | "jira", _c: unknown, _s: unknown, ticket: { title: string; body: string }) {
+    const ref = kind === "linear" ? `ENG-${this.tickets.length + 1}` : `SUP-${this.tickets.length + 1}`;
+    this.tickets.push({ kind, ...ticket, ref, comments: [] });
+    return { ref, url: kind === "linear" ? `https://linear.app/demo/issue/${ref}` : `https://demo.atlassian.net/browse/${ref}` };
+  }
+  async comment(_kind: "linear" | "jira", _c: unknown, _s: unknown, ref: string, body: string) {
+    this.tickets.find((t) => t.ref === ref)?.comments.push(body);
+  }
+}
+
+export const WHATSAPP_ENV = {
+  WHATSAPP_ACCESS_TOKEN: "wa-test-token-0123456789",
+  WHATSAPP_APP_SECRET: "wa-app-secret-0123456789",
+  WHATSAPP_PHONE_NUMBER_ID: "100200300400",
+  WHATSAPP_VERIFY_TOKEN: "wa-verify-token-0123456789",
+};
+
+export class FakeWhatsApp implements WhatsAppApi {
+  sent: Array<{ to: string; text: string; replyTo?: string; messageId: string }> = [];
+  /** Set to make the next send fail. */
+  failNext: WhatsAppError | null = null;
+  private seq = 0;
+  async sendText(token: string, phoneNumberId: string, opts: { to: string; text: string; replyTo?: string }) {
+    if (token !== WHATSAPP_ENV.WHATSAPP_ACCESS_TOKEN || phoneNumberId !== WHATSAPP_ENV.WHATSAPP_PHONE_NUMBER_ID) throw new WhatsAppError("The WhatsApp access token is invalid or expired", 190);
+    if (this.failNext) {
+      const e = this.failNext;
+      this.failNext = null;
+      throw e;
+    }
+    const messageId = `wamid.OUT${++this.seq}`;
+    this.sent.push({ ...opts, messageId });
+    return { messageId };
+  }
+  async phoneInfo() {
+    return { displayPhoneNumber: "+1 555-641-3894", verifiedName: "Fixloop" };
+  }
+  to(waId: string) {
+    return this.sent.filter((s) => s.to === waId);
+  }
 }

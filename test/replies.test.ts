@@ -52,6 +52,8 @@ async function toDraft(draftText = "Hi Ada, your order shipped yesterday.") {
   await request(app).post(`/api/agent/tasks/${task.id}/result`).set("authorization", `Bearer ${token}`).send({ attempt: 1, outcome: "succeeded", result: investigation(draftText) }).expect(200);
 
   const draft = await db.draftReply.findFirstOrThrow({ where: { issueId: issue.id, status: "draft" } });
+  // The instant acknowledgement went out when the issue opened; these tests look at replies only.
+  telegram.sent.length = 0;
   return { app, telegram, user, issue, draft, integrationId, secret };
 }
 
@@ -79,7 +81,7 @@ describe("approve and send", () => {
     expect(res.body.draft.status).toBe("sent");
     expect(telegram.sent).toEqual([{ token: VALID_BOT_TOKEN, chatId: "555", text: "Hi Ada! Your order shipped yesterday.", replyToMessageId: 77 }]);
     expect((await db.issue.findUniqueOrThrow({ where: { id: issue.id } })).status).toBe("replied");
-    const outbound = await db.message.findFirstOrThrow({ where: { conversationId: issue.conversationId, direction: "outbound" } });
+    const outbound = await db.message.findFirstOrThrow({ where: { conversationId: issue.conversationId, direction: "outbound", idempotencyKey: { startsWith: "out:" } } });
     expect(outbound.text).toContain("Hi Ada!");
 
     const again = await user.agent.post(`/api/drafts/${draft.id}/approve`);

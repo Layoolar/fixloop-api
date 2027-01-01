@@ -9,6 +9,7 @@ import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { PRODUCT } from "../product.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { GitHubError } from "../integrations/github/client.js";
 import { markInstallationRemoved, syncRepositories } from "../integrations/github/service.js";
 
@@ -148,7 +149,7 @@ export function githubRoutes(deps: AppDeps): Router {
   });
 
   r.patch("/repositories/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "repos");
     const body = patchRepoBody.parse(req.body);
     const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!repo) throw notFound();
@@ -184,7 +185,7 @@ export function githubRoutes(deps: AppDeps): Router {
   });
 
   r.post("/repositories/:id/check", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "repos");
     const repo = await db.repository.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId, installation: { status: "active" } },
       include: { installation: true },
@@ -205,7 +206,7 @@ export function githubRoutes(deps: AppDeps): Router {
 
   // Connection test (Plan §5.1 step 8): a tiny task that proves OIDC, the Anthropic key and the DB secret work.
   r.post("/repositories/:id/test", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "repos");
     const repo = await db.repository.findFirst({ where: { id: String(req.params.id), workspaceId: a.workspaceId } });
     if (!repo) throw notFound();
     const { task } = await createTask(db, {
@@ -221,7 +222,7 @@ export function githubRoutes(deps: AppDeps): Router {
   });
 
   r.post("/installations/:id/sync", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "repos");
     const inst = await db.gitHubInstallation.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId, status: "active" },
     });
@@ -231,7 +232,7 @@ export function githubRoutes(deps: AppDeps): Router {
   });
 
   r.delete("/installations/:id", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "integrations");
     const inst = await db.gitHubInstallation.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId, status: { not: "removed" } },
     });

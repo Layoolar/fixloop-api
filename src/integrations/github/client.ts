@@ -9,6 +9,8 @@ export interface GitHubRepo {
   fullName: string;
   defaultBranch: string;
   private: boolean;
+  /** GitHub topics, e.g. "fixloop-system-acme" (used to import a system). */
+  topics?: string[];
 }
 
 export interface GitHubInstallationInfo {
@@ -36,6 +38,11 @@ export interface GitHubApi {
   ): Promise<DispatchResult>;
   exchangeOAuthCode(code: string): Promise<string>;
   listUserInstallationIds(userToken: string): Promise<number[]>;
+  /** How `head` relates to `base` (commits or tags): "ahead" or "identical" means head includes base. */
+  compareCommits(installationId: number, fullName: string, base: string, head: string): Promise<"ahead" | "behind" | "identical" | "diverged">;
+  /** Issue tracker (needs the Issues read and write permission on the App). */
+  createIssue(installationId: number, fullName: string, issue: { title: string; body: string }): Promise<{ number: number; url: string }>;
+  commentOnIssue(installationId: number, fullName: string, number: number, body: string): Promise<void>;
 }
 
 export class GitHubError extends Error {
@@ -141,10 +148,10 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
       const repos: GitHubRepo[] = [];
       for (let page = 1; page <= 20; page++) {
         const { data } = await request<{
-          repositories: Array<{ id: number; full_name: string; default_branch: string; private: boolean }>;
+          repositories: Array<{ id: number; full_name: string; default_branch: string; private: boolean; topics?: string[] }>;
         }>("GET", `/installation/repositories?per_page=100&page=${page}`, token);
         for (const r of data.repositories) {
-          repos.push({ id: r.id, fullName: r.full_name, defaultBranch: r.default_branch, private: r.private });
+          repos.push({ id: r.id, fullName: r.full_name, defaultBranch: r.default_branch, private: r.private, topics: r.topics ?? [] });
         }
         if (data.repositories.length < 100) break;
       }
@@ -178,6 +185,27 @@ export function createGitHubClient(opts: ClientOptions): GitHubApi {
       // Current API returns 200 with run details; older versions return 204 with no body.
       if (status === 200 && data?.workflow_run_id) return { runId: data.workflow_run_id, runUrl: data.html_url };
       return {};
+    },
+
+    async compareCommits(installationId, fullName, base, head) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ status: "ahead" | "behind" | "identical" | "diverged" }>(
+        "GET",
+        `/repos/${fullName}/compare/${encodeURIComponent(base)}...${encodeURIComponent(head)}?per_page=1`,
+        token,
+      );
+      return data.status;
+    },
+
+    async createIssue(installationId, fullName, issue) {
+      const token = await installationToken(installationId);
+      const { data } = await request<{ number: number; html_url: string }>("POST", `/repos/${fullName}/issues`, token, issue);
+      return { number: data.number, url: data.html_url };
+    },
+
+    async commentOnIssue(installationId, fullName, number, body) {
+      const token = await installationToken(installationId);
+      await request("POST", `/repos/${fullName}/issues/${number}/comments`, token, { body });
     },
 
     async exchangeOAuthCode(code) {

@@ -3,6 +3,7 @@ import type { Db } from "../db.js";
 import { audit } from "../lib/audit.js";
 import { badRequest, notFound } from "../lib/errors.js";
 import type { GitHubApi } from "../integrations/github/client.js";
+import { recordMerge } from "./deploys.js";
 import { ACTIVE_STATES, createTask, dispatchTask } from "./service.js";
 
 type Actor = { type: "user"; id: string } | { type: "system" };
@@ -63,24 +64,39 @@ export async function startFix(
 interface PullRequestPayload {
   action?: string;
   number?: number;
-  pull_request?: { number?: number; merged?: boolean; state?: string; head?: { ref?: string } };
-  repository?: { id?: number };
+  pull_request?: { number?: number; merged?: boolean; state?: string; head?: { ref?: string }; merge_commit_sha?: string | null; merged_at?: string | null };
+  repository?: { id?: number; full_name?: string };
 }
 
-/** pull_request webhook: keeps prStatus of Fixloop PRs current. Other PRs are ignored. */
-export async function handlePullRequest(db: Db, payload: PullRequestPayload, installationRef: string): Promise<"ignored" | "updated"> {
+/**
+ * pull_request webhook: keeps prStatus of Fixloop PRs current. Other PRs are ignored.
+ * Returns the fixes that went live with this merge (deploy signal "merge").
+ */
+export async function handlePullRequest(db: Db, payload: PullRequestPayload, installationRef: string): Promise<{ result: "ignored" | "updated"; live: string[] }> {
   const pr = payload.pull_request;
   const repoId = payload.repository?.id;
   const number = pr?.number ?? payload.number;
-  if (!pr || !repoId || !number || !["opened", "reopened", "closed"].includes(payload.action ?? "")) return "ignored";
+  if (!pr || !repoId || !number || !["opened", "reopened", "closed"].includes(payload.action ?? "")) return { result: "ignored", live: [] };
   const status = payload.action === "closed" ? (pr.merged ? "merged" : "closed") : "open";
+
+  // PRs of a change set (any repo of the fix, including other repos of the system).
+  let live: string[] = [];
+  if (payload.repository?.full_name) {
+    const rows = await db.taskPullRequest.findMany({
+      where: { repository: payload.repository.full_name, number, status: { not: "merged" }, task: { repository: { installationRef } } },
+    });
+    for (const row of rows) await db.taskPullRequest.update({ where: { id: row.id }, data: { status } });
+    if (status === "merged" && rows.length) {
+      live = await recordMerge(db, rows.map((r) => r.id), pr.merge_commit_sha ?? null, pr.merged_at ? new Date(pr.merged_at) : new Date());
+    }
+  }
 
   const task = await db.task.findFirst({
     where: { type: "fix", prNumber: number, repository: { githubRepoId: BigInt(repoId), installationRef } },
   });
-  if (!task || task.prStatus === status) return "ignored";
+  if (!task || task.prStatus === status) return { result: "ignored", live };
   // A merged PR stays merged even if an older "closed" event arrives late.
-  if (task.prStatus === "merged") return "ignored";
+  if (task.prStatus === "merged") return { result: "ignored", live };
   await db.task.update({ where: { id: task.id }, data: { prStatus: status } });
   await audit(db, {
     workspaceId: task.workspaceId,
@@ -90,5 +106,5 @@ export async function handlePullRequest(db: Db, payload: PullRequestPayload, ins
     targetId: task.id,
     metadata: { prNumber: number, issueId: task.issueId },
   });
-  return "updated";
+  return { result: "updated", live };
 }

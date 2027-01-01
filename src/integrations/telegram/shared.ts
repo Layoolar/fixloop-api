@@ -9,6 +9,7 @@ import { decrypt, randomToken, sha256 } from "../../lib/crypto.js";
 import { logger } from "../../lib/logger.js";
 import type { TelegramApi, TelegramBotInfo } from "./client.js";
 import { ingestTelegramUpdate, type IngestResult, type TelegramUpdate } from "./ingest.js";
+import { afterIngest, handleCallback, handleTeamReply, linkTelegramUser, userLinkReply } from "./team.js";
 
 // Fixloop's shared bot: one Telegram bot that many workspaces use, so customers never visit
 // BotFather. Telegram sends every update to one webhook; a route table says which workspace
@@ -16,7 +17,10 @@ import { ingestTelegramUpdate, type IngestResult, type TelegramUpdate } from "./
 // "/link <code>"); private chats join with the workspace's public start link.
 
 export const SHARED_WEBHOOK_PATH = "/api/webhooks/telegram/shared";
-export const SHARED_ALLOWED_UPDATES = ["message", "my_chat_member"];
+export const SHARED_ALLOWED_UPDATES = ["message", "my_chat_member", "callback_query"];
+export const OWN_ALLOWED_UPDATES = ["message", "callback_query"];
+/** Own bots registered with an older version get their webhook refreshed at startup. */
+export const OWN_WEBHOOK_VERSION = 2;
 export const LINK_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 
 /** The shared bot's webhook secret, derived from SESSION_SECRET so there is no extra setting. */
@@ -49,12 +53,14 @@ export function botToken(integration: Pick<TelegramIntegration, "kind" | "botTok
 
 export const newStartCode = () => `c${randomToken(12)}`;
 export const newLinkCode = () => `g${randomToken(15)}`;
+export const newInviteCode = () => `i${randomToken(15)}`;
+export const CLIENT_INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 export const startLink = (botUsername: string, code: string) => `https://t.me/${botUsername}?start=${code}`;
 export const groupLink = (botUsername: string, code: string) => `https://t.me/${botUsername}?startgroup=${code}`;
 
-/** "/start <code>", "/start@bot <code>" or "/link <code>". */
+/** "/start <code>", "/start@bot <code>", "/link <code>" or "/me <code>". */
 export function parseLinkCommand(text: string | undefined): { code: string; bot?: string } | null {
-  const m = /^\/(?:start|link)(?:@([A-Za-z0-9_]{3,64}))?\s+([A-Za-z0-9_-]{6,64})\s*$/.exec((text ?? "").trim());
+  const m = /^\/(?:start|link|me)(?:@([A-Za-z0-9_]{3,64}))?\s+([A-Za-z0-9_-]{6,64})\s*$/.exec((text ?? "").trim());
   return m ? { code: m[2]!, bot: m[1]?.toLowerCase() } : null;
 }
 
@@ -80,6 +86,31 @@ export async function registerSharedWebhook(deps: Pick<AppDeps, "db" | "telegram
   } catch (err) {
     logger.warn({ err: { message: (err as Error).message } }, "shared telegram bot setup failed");
   }
+}
+
+/**
+ * Own bots connected before buttons existed only receive "message" updates. Re-register their
+ * webhook (with a fresh secret, since only its hash is stored). Run at startup; safe to repeat.
+ */
+export async function refreshOwnWebhooks(deps: Pick<AppDeps, "db" | "telegram" | "config">): Promise<number> {
+  const { db, telegram, config } = deps;
+  const old = await db.telegramIntegration.findMany({ where: { kind: "own", status: "active", webhookVersion: { lt: OWN_WEBHOOK_VERSION } } });
+  let refreshed = 0;
+  for (const integration of old) {
+    try {
+      const secret = randomToken(32);
+      await telegram.setWebhook(decrypt(integration.botTokenEnc), {
+        url: `${config.PUBLIC_API_URL}/api/webhooks/telegram/${integration.id}`,
+        secretToken: secret,
+        allowedUpdates: OWN_ALLOWED_UPDATES,
+      });
+      await db.telegramIntegration.update({ where: { id: integration.id }, data: { webhookSecretHash: sha256(secret), webhookVersion: OWN_WEBHOOK_VERSION } });
+      refreshed += 1;
+    } catch (err) {
+      logger.warn({ integrationId: integration.id, err: { message: (err as Error).message } }, "own bot webhook refresh failed");
+    }
+  }
+  return refreshed;
 }
 
 type LinkOutcome =
@@ -144,6 +175,61 @@ export function linkReply(outcome: LinkOutcome): string {
     : "That link expired or was already used. Ask for a new one in Fixloop.";
 }
 
+type InviteOutcome = { ok: true; workspaceName: string; clientName: string } | { ok: false };
+
+/**
+ * A client's teammate opened the client's invite link in a private chat: remember them as that
+ * client's staff (never downgrading the customer's own team). Shared bot: the chat is routed too.
+ */
+export async function acceptClientInvite(
+  db: Db,
+  opts: { code: string; chatId: string; from: { id: number; first_name?: string; last_name?: string; username?: string } | undefined; onlyIntegrationId?: string },
+): Promise<InviteOutcome> {
+  if (!opts.from) return { ok: false };
+  const invite = await db.clientInvite.findUnique({
+    where: { codeHash: sha256(opts.code) },
+    include: { integration: true, client: true },
+  });
+  if (!invite || invite.revokedAt || invite.expiresAt <= new Date() || invite.integration.status !== "active") return { ok: false };
+  if (opts.onlyIntegrationId && invite.integrationId !== opts.onlyIntegrationId) return { ok: false };
+  const ref = String(opts.from.id);
+  const name = [opts.from.first_name, opts.from.last_name].filter(Boolean).join(" ").slice(0, 200) || null;
+  return db.$transaction(async (tx) => {
+    if (invite.integration.kind === "shared") {
+      await tx.telegramChatRoute.upsert({
+        where: { chatId: opts.chatId },
+        create: { chatId: opts.chatId, integrationId: invite.integrationId, workspaceId: invite.workspaceId },
+        update: { integrationId: invite.integrationId, workspaceId: invite.workspaceId },
+      });
+    }
+    const key = { workspaceId_source_externalRef: { workspaceId: invite.workspaceId, source: "telegram", externalRef: ref } };
+    const existing = await tx.contact.findUnique({ where: key });
+    const staff = existing?.role === "internal" ? {} : { role: "client_staff" as const, clientId: invite.clientId };
+    const contact = await tx.contact.upsert({
+      where: key,
+      create: { workspaceId: invite.workspaceId, externalRef: ref, displayName: name, username: opts.from!.username ?? null, ...staff },
+      update: { ...staff, ...(name ? { displayName: name } : {}), ...(opts.from!.username ? { username: opts.from!.username } : {}) },
+    });
+    await tx.clientInvite.update({ where: { id: invite.id }, data: { uses: { increment: 1 } } });
+    await audit(tx, {
+      workspaceId: invite.workspaceId,
+      actorType: "system",
+      action: "contact.linked",
+      targetType: "contact",
+      targetId: contact.id,
+      metadata: { via: "client_invite", clientId: invite.clientId, inviteCreatedBy: invite.createdByUserId },
+    });
+    const ws = await tx.workspace.findUniqueOrThrow({ where: { id: invite.workspaceId }, select: { name: true } });
+    return { ok: true as const, workspaceName: ws.name, clientName: invite.client.name };
+  });
+}
+
+export function inviteReply(outcome: InviteOutcome): string {
+  return outcome.ok
+    ? `Hi! You're set up as ${outcome.clientName} staff with ${outcome.workspaceName}. Message here any time and the team will get back to you.`
+    : "That invite link expired or was turned off. Ask for a new one.";
+}
+
 /** A group was upgraded to a supergroup and got a new id: move its route and conversation. */
 export async function moveChat(db: Db, fromChatId: string, toChatId: string, integrationId?: string): Promise<void> {
   await db.$transaction(async (tx) => {
@@ -159,10 +245,10 @@ export async function moveChat(db: Db, fromChatId: string, toChatId: string, int
   });
 }
 
-export type SharedResult = { status: "linked" | "started" | "unlinked" | "moved" } | { status: "ignored"; reason: string } | IngestResult;
+export type SharedResult = { status: "linked" | "started" | "unlinked" | "moved" | "callback" | "edited" } | { status: "ignored"; reason: string } | IngestResult;
 
 /** Handles one update sent to the shared bot. */
-export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" | "config" | "onInboundMessage">, update: TelegramUpdate): Promise<SharedResult> {
+export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "config" | "onInboundMessage">, update: TelegramUpdate): Promise<SharedResult> {
   const { db, telegram, config } = deps;
   const token = config.TELEGRAM_SHARED_BOT_TOKEN;
   const say = (chatId: string, text: string, replyTo?: number) =>
@@ -178,6 +264,18 @@ export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" |
     return { status: "ignored", reason: "member_update" };
   }
 
+  // A button in a team group: the chat's route says which workspace it belongs to.
+  const cq = update.callback_query;
+  if (cq) {
+    const route = cq.message ? await db.telegramChatRoute.findUnique({ where: { chatId: String(cq.message.chat.id) }, include: { integration: true } }) : null;
+    if (!route || route.integration.status !== "active") {
+      await telegram.answerCallbackQuery(token, { callbackQueryId: cq.id }).catch(() => undefined);
+      return { status: "ignored", reason: "unrouted_callback" };
+    }
+    await handleCallback(deps, route.integration, cq);
+    return { status: "callback" };
+  }
+
   const msg = update.message;
   if (!msg) return { status: "ignored", reason: "not_a_message" };
   const chatId = String(msg.chat.id);
@@ -191,10 +289,21 @@ export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" |
   const bot = await sharedBotInfo(telegram, config);
   const command = parseLinkCommand(msg.text);
   if (command && (!command.bot || command.bot === bot?.username.toLowerCase())) {
+    // A teammate linking their own Telegram account (works in any chat with the bot).
+    if (command.code.startsWith("m")) {
+      const outcome = await linkTelegramUser(db, { code: command.code, from: msg.from });
+      await say(chatId, userLinkReply(outcome), isGroup ? msg.message_id : undefined);
+      return outcome.ok ? { status: "linked" } : { status: "ignored", reason: "invalid_user_code" };
+    }
     if (isGroup) {
       const outcome = await linkGroup(db, { code: command.code, chatId, title: msg.chat.title?.slice(0, 200) ?? null });
       await say(chatId, linkReply(outcome), msg.message_id);
       return outcome.ok ? { status: "linked" } : { status: "ignored", reason: `link_${outcome.reason}` };
+    }
+    if (msg.chat.type === "private" && command.code.startsWith("i")) {
+      const outcome = await acceptClientInvite(db, { code: command.code, chatId, from: msg.from });
+      await say(chatId, inviteReply(outcome));
+      return outcome.ok ? { status: "started" } : { status: "ignored", reason: "invalid_invite" };
     }
     if (msg.chat.type === "private") {
       const integration = await db.telegramIntegration.findFirst({
@@ -223,15 +332,16 @@ export async function handleSharedUpdate(deps: Pick<AppDeps, "db" | "telegram" |
     }
     return { status: "ignored", reason: "unrouted_chat" };
   }
+  if (await handleTeamReply(deps, route.integration, msg)) return { status: "edited" };
   const result = await ingestTelegramUpdate(db, { id: route.integration.id, workspaceId: route.workspaceId, botUsername: route.integration.botUsername }, update);
-  if (result.status === "stored" && result.issueId && result.needsTriage) deps.onInboundMessage?.(result.issueId);
+  await afterIngest(deps, result);
   return result;
 }
 
 /** Own bots can link groups with codes too (to set the client or the team group in one step). */
 export async function handleOwnBotLink(
   deps: Pick<AppDeps, "db" | "telegram">,
-  integration: Pick<TelegramIntegration, "id" | "kind" | "botTokenEnc" | "botUsername">,
+  integration: Pick<TelegramIntegration, "id" | "kind" | "botTokenEnc" | "botUsername" | "workspaceId">,
   update: TelegramUpdate,
 ): Promise<boolean> {
   const msg = update.message;
@@ -241,9 +351,24 @@ export async function handleOwnBotLink(
     return true;
   }
   const isGroup = msg.chat.type === "group" || msg.chat.type === "supergroup";
-  const command = isGroup ? parseLinkCommand(msg.text) : null;
+  const command = parseLinkCommand(msg.text);
   if (!command || (command.bot && command.bot !== integration.botUsername.toLowerCase())) return false;
   const chatId = String(msg.chat.id);
+  if (command.code.startsWith("m")) {
+    const outcome = await linkTelegramUser(deps.db, { code: command.code, from: msg.from, onlyWorkspaceId: integration.workspaceId });
+    await deps.telegram
+      .sendMessage(botToken(integration), { chatId, text: userLinkReply(outcome), replyToMessageId: isGroup ? msg.message_id : undefined })
+      .catch((err: Error) => logger.warn({ err: { message: err.message } }, "own bot user-link reply failed"));
+    return true;
+  }
+  if (!isGroup) {
+    if (msg.chat.type !== "private" || !command.code.startsWith("i")) return false;
+    const invited = await acceptClientInvite(deps.db, { code: command.code, chatId, from: msg.from, onlyIntegrationId: integration.id });
+    await deps.telegram
+      .sendMessage(botToken(integration), { chatId, text: inviteReply(invited) })
+      .catch((err: Error) => logger.warn({ err: { message: err.message } }, "own bot invite reply failed"));
+    return true;
+  }
   const outcome = await linkGroup(deps.db, { code: command.code, chatId, title: msg.chat.title?.slice(0, 200) ?? null, onlyIntegrationId: integration.id });
   await deps.telegram
     .sendMessage(botToken(integration), { chatId, text: linkReply(outcome), replyToMessageId: msg.message_id })

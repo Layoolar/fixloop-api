@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
+import { requireCan } from "../auth/roles.js";
 import { notFound } from "../lib/errors.js";
 import { cancelTask, retryTask, serializeTask } from "../tasks/service.js";
 
@@ -37,6 +38,7 @@ export function taskRoutes(deps: AppDeps): Router {
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
       include: {
         repository: { select: { fullName: true } },
+        pullRequests: true,
         attempts: { orderBy: { number: "asc" } },
         events: { orderBy: { createdAt: "asc" }, take: 500 },
       },
@@ -57,12 +59,12 @@ export function taskRoutes(deps: AppDeps): Router {
   });
 
   r.post("/:id/cancel", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "investigate");
     res.json({ task: serializeTask(await cancelTask(db, a.workspaceId, String(req.params.id), a.userId)) });
   });
 
   r.post("/:id/retry", async (req, res) => {
-    const a = auth(req);
+    const a = requireCan(req, "investigate");
     res.json({ task: serializeTask(await retryTask(db, github, a.workspaceId, String(req.params.id), a.userId)) });
   });
 

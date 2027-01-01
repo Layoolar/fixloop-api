@@ -64,7 +64,7 @@ export function githubWebhookRoutes(deps: AppDeps): Router {
       } else if (event === "installation_repositories" && inst && inst.status === "active") {
         await syncRepositories(db, github, inst.id);
       } else if (inst) {
-        await handleTaskGitHubEvent(db, event, payload, inst);
+        await handleTaskGitHubEvent(deps, event, payload, inst);
         await deps.onGitHubEvent?.(event, payload, inst);
       }
     } catch (err) {

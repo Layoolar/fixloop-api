@@ -301,3 +301,41 @@ The test showed it: the agent correctly refused to share order details with an u
 6. **Close the loop + duplicates + dashboard** (§6). The story that sells renewals.
 7. **Model billing decision + roles + audit export** (§7) before the first paid contract.
 8. Then: Slack Connect / helpdesk notes, logs integration, Linear/Jira, private DB connector.
+
+---
+
+## 9. Decisions (2026-12-28)
+
+Questions asked before building steps 4–8, the options offered, and what was decided. ✅ = chosen.
+
+**Step 4: who may press Approve on a draft in the team's Telegram group?**
+- ✅ Linked team only: only group members who linked their Telegram to a Fixloop login (one-time `/me` code). A stranger added to the group can't send replies to customers.
+- Anyone in the team group: simpler, but anyone added to the group can send replies.
+
+**Step 5: how does a hub-mode job get read access to a product's other repos?** (Fixloop never holds this key either way.)
+- Customer's own GitHub App: the CLI creates a small private app in their org; its key is a secret in the hub repo; each run makes a short-lived token. Doesn't expire, not tied to one person.
+- Personal access token: a fine-grained token pasted as a secret. Quicker, but tied to one person and it expires.
+- ✅ Both: the app as the default, the token as a fallback.
+
+**Step 7: who pays Anthropic for the agent's runs?**
+- ✅ Customer's key: customers use their own Anthropic API key by default (they own the spend). The subscription-token option stays, labelled as needing Anthropic's approval for a paid product. No billing code from Fixloop.
+- Bundled usage: Fixloop pays Anthropic and charges customers (metering, limits, usage page; payments later).
+- Metering only: customers keep their own keys; usage is recorded so pricing can be decided later.
+
+**Pushing while building**
+- ✅ Push after each step: each step's commit goes to the `feat/roadmap` branch on GitHub (never main), so live tests can use the pushed Action.
+- Local only: commit, push when asked.
+
+**Step 8: helpdesks that get Fixloop's findings and a suggested reply as a private note** (agents send the reply themselves; nothing reaches the customer automatically)
+- ✅ Zendesk · ✅ Intercom · ✅ Freshdesk · ✅ HubSpot
+
+**Step 8: log and error sources investigations can read** (read-only, inside the customer's GitHub Actions, like the database)
+- ✅ Sentry · ✅ Datadog · ✅ CloudWatch · ✅ Grafana Loki
+
+**Step 8: issue trackers Fixloop creates and syncs tickets in**
+- ✅ Linear · ✅ Jira · ✅ GitHub Issues (needs the Issues permission added to the Fixloop GitHub App)
+
+**Step 8: private databases not reachable from GitHub's runners**
+- Self-hosted runner: a guide plus a workflow option to run jobs on the customer's own runner inside their network.
+- Connector container: a small service the customer runs in their network that the job talks to.
+- ✅ Both: the runner guide and workflow option, plus the connector.

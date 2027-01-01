@@ -88,7 +88,7 @@ describe("members and invites", () => {
     const joined = await agent.post("/api/auth/signup").send({ email: "teammate@example.test", password: "correct horse battery", inviteToken: token }).expect(201);
     expect(joined.body.workspace.id).toBe(owner.workspaceId);
     const me = (await agent.get("/api/me").expect(200)).body;
-    expect(me).toMatchObject({ role: "member", workspace: { id: owner.workspaceId } });
+    expect(me).toMatchObject({ role: "agent", workspace: { id: owner.workspaceId } });
 
     // Used once only.
     await request(app).post("/api/auth/signup").send({ email: "second@example.test", password: "correct horse battery", inviteToken: token }).expect(400);

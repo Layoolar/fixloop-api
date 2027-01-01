@@ -37,7 +37,7 @@ describe("tenant isolation (workspace + activity)", () => {
     const member = await signup(app, "member");
     // move the second user into workspace A as a plain member
     await db.membership.deleteMany({ where: { userId: member.userId } });
-    await db.membership.create({ data: { userId: member.userId, workspaceId: a.workspaceId, role: "member" } });
+    await db.membership.create({ data: { userId: member.userId, workspaceId: a.workspaceId, role: "agent" } });
 
     const denied = await member.agent.patch("/api/workspace").send({ autoInvestigate: false });
     expect(denied.status).toBe(403);

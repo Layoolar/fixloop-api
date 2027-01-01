@@ -3,6 +3,10 @@ import type { Config } from "./config.js";
 import type { Db } from "./db.js";
 import type { GitHubApi } from "./integrations/github/client.js";
 import type { TelegramApi } from "./integrations/telegram/client.js";
+import type { SlackApi } from "./integrations/slack/client.js";
+import type { HelpdeskApi } from "./integrations/helpdesk/client.js";
+import type { TrackerApi } from "./integrations/trackers/client.js";
+import type { WhatsAppApi } from "./integrations/whatsapp/client.js";
 import type { BackgroundQueue } from "./jobs/queue.js";
 import type { RateLimiter } from "./lib/rate-limit.js";
 import type { OidcVerifier } from "./tasks/oidc.js";
@@ -15,6 +19,10 @@ export interface AppDeps {
   config: Config;
   queue: BackgroundQueue;
   telegram: TelegramApi;
+  slack: SlackApi;
+  helpdesk: HelpdeskApi;
+  trackers: TrackerApi;
+  whatsapp: WhatsAppApi;
   github: GitHubApi;
   /** Verifies GitHub Actions OIDC tokens for the runner exchange. */
   oidc: OidcVerifier;

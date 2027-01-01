@@ -14,13 +14,38 @@ datasource db {
 // ---------- Tenancy and auth ----------
 
 model Workspace {
-  id              String   @id @default(cuid())
-  name            String
-  autoInvestigate Boolean  @default(true)
+  id                  String       @id @default(cuid())
+  name                String
+  autoInvestigate     Boolean      @default(true)
   /// How a client's rows are found in the customer's database, e.g. "orders.merchant_id and customers.merchant_id".
-  clientScopeHint String?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
+  clientScopeHint     String?
+  /// How to recognise a chat user in the customer's database, e.g. "customers.telegram_username matches the Telegram username".
+  identityLookupHint  String?
+  /// Send "we got this" right away when a new issue comes in from a customer chat.
+  ackEnabled          Boolean      @default(true)
+  /// Custom acknowledgement text; null = the default.
+  ackText             String?
+  /// When a merged fix counts as live: at merge, on a successful GitHub deployment, or on a published release.
+  deploySignal        DeploySignal @default(merge)
+  /// GitHub deployment environment that counts (deploySignal = deployment).
+  deployEnvironment   String       @default("production")
+  /// "It's fixed" message to reporters; null = the default.
+  fixedNoticeText     String?
+  /// Weekly numbers to the team group.
+  weeklySummary       Boolean      @default(true)
+  lastWeeklySummaryAt DateTime?
+  /// Alert the team group when a client issue has no reply after this many minutes; null = off.
+  slaMinutes          Int?         @default(30)
+  /// The team's own style notes for drafts ("sign off as The Acme team").
+  styleNotes          String?
+  /// Delete chat messages, drafts and alert texts older than this many days; null = keep.
+  retentionDays       Int?
+  /// Mask card-like numbers in incoming messages before they are stored.
+  piiRedactCards      Boolean      @default(true)
+  /// Mask email addresses and phone numbers in incoming messages (the agent then can't use them to find the customer).
+  piiRedactContacts   Boolean      @default(false)
+  createdAt           DateTime     @default(now())
+  updatedAt           DateTime     @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
@@ -36,6 +61,52 @@ model Workspace {
   clients       Client[]
   contacts      Contact[]
   cliTokens     CliToken[]
+  telegramUsers TelegramUserLink[]
+  systems       System[]
+  knowledge     KnowledgeArticle[]
+  playbooks     Playbook[]
+  slack         SlackIntegration[]
+  helpdesks     HelpdeskConnection[]
+  trackers      TrackerConnection[]
+  whatsapp      WhatsAppIntegration?
+}
+
+enum DeploySignal {
+  merge
+  deployment
+  release
+}
+
+/// Docs and runbooks kept in Fixloop, given to investigations as context.
+model KnowledgeArticle {
+  id          String    @id @default(cuid())
+  workspaceId String
+  title       String
+  body        String
+  tags        String[]  @default([])
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+/// Steps to follow first for one kind of issue ("failed payout: check payouts, provider status, webhook log").
+model Playbook {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  /// Triage categories it applies to (bug, question, incident, ...); empty = any.
+  categories  String[]  @default([])
+  /// Words in the report that select it; empty = category only.
+  keywords    String[]  @default([])
+  steps       String
+  enabled     Boolean   @default(true)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }
 
 model User {
@@ -48,18 +119,25 @@ model User {
   memberships Membership[]
   sessions    Session[]
   cliTokens   CliToken[]
+  telegramIds TelegramUserLink[]
 }
 
+/// owner: everything. admin: everything but deleting the workspace and managing owners.
+/// agent (support agent): replies, investigations, people and clients, knowledge.
+/// developer: investigations, fixes, repos and systems, knowledge. viewer: read only.
 enum Role {
   owner
-  member
+  agent
+  admin
+  developer
+  viewer
 }
 
 model Membership {
   id          String    @id @default(cuid())
   userId      String
   workspaceId String
-  role        Role      @default(member)
+  role        Role      @default(agent)
   createdAt   DateTime  @default(now())
   user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -77,6 +155,8 @@ model WorkspaceInvite {
   expiresAt   DateTime
   usedAt      DateTime?
   usedById    String?
+  /// The role whoever uses the invite gets.
+  role        Role      @default(agent)
   createdAt   DateTime  @default(now())
   workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
@@ -119,6 +199,8 @@ model TelegramIntegration {
   webhookSecretHash String
   /// Shared bot only: the code in this workspace's t.me/<bot>?start=<code> link for private chats.
   startCode         String?             @unique
+  /// Bumped when the webhook settings change (e.g. new update types), so startup can refresh old ones.
+  webhookVersion    Int                 @default(1)
   status            IntegrationStatus   @default(active)
   createdAt         DateTime            @default(now())
   updatedAt         DateTime            @updatedAt
@@ -126,6 +208,7 @@ model TelegramIntegration {
   conversations     Conversation[]
   chatRoutes        TelegramChatRoute[]
   linkCodes         TelegramLinkCode[]
+  clientInvites     ClientInvite[]
 
   @@index([workspaceId])
 }
@@ -141,6 +224,25 @@ model TelegramChatRoute {
   integration   TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
 
   @@index([integrationId])
+}
+
+/// A link a client's owner shares with their team: opening it in a private chat marks the person as that client's staff.
+model ClientInvite {
+  id              String              @id @default(cuid())
+  workspaceId     String
+  clientId        String
+  integrationId   String
+  codeHash        String              @unique
+  createdByUserId String
+  expiresAt       DateTime
+  revokedAt       DateTime?
+  uses            Int                 @default(0)
+  createdAt       DateTime            @default(now())
+  client          Client              @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  integration     TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([clientId])
 }
 
 /// A one-time code that ties a group to a workspace (and optionally a client) when posted with /start or /link.
@@ -161,6 +263,65 @@ model TelegramLinkCode {
   @@index([workspaceId])
 }
 
+/// A Fixloop user's own Telegram account, so they can approve drafts from the team group.
+model TelegramUserLink {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  telegramUserId String
+  username       String?
+  displayName    String?
+  createdAt      DateTime  @default(now())
+  workspace      Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@unique([workspaceId, telegramUserId])
+}
+
+/// One-time code a user sends the bot ("/me <code>" or the t.me start link) to link their Telegram account.
+model TelegramUserCode {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  codeHash    String    @unique
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId])
+}
+
+enum TeamAlertKind {
+  new_issue
+  draft
+  pr
+  edit_prompt
+  /// Plain notices: duplicates, late replies, weekly summary, fixes that went live.
+  notice
+}
+
+/// A message the bot posted in a team group, so it can be updated (buttons removed, "Sent by ...") later.
+model TeamAlert {
+  id                String        @id @default(cuid())
+  workspaceId       String
+  conversationId    String
+  kind              TeamAlertKind
+  issueId           String?
+  draftId           String?
+  externalMessageId String
+  /// The card's text, so it can be shown again with a status line under it.
+  text              String
+  /// Edit prompts: the Telegram user who asked to edit.
+  forTelegramUserId String?
+  usedAt            DateTime?
+  createdAt         DateTime      @default(now())
+  conversation      Conversation  @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@unique([conversationId, externalMessageId])
+  @@index([draftId])
+}
+
 enum ChatType {
   private
   group
@@ -173,26 +334,40 @@ enum ChatAudience {
 }
 
 model Conversation {
-  id             String              @id @default(cuid())
-  workspaceId    String
-  source         String              @default("telegram")
-  integrationId  String
-  externalChatId String
-  chatType       ChatType            @default(private)
-  title          String?
-  audience       ChatAudience        @default(customer)
-  clientId       String?
-  endUserRef     String?
-  endUserName    String?
-  lastMessageAt  DateTime            @default(now())
-  createdAt      DateTime            @default(now())
-  workspace      Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  integration    TelegramIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
-  client         Client?             @relation(fields: [clientId], references: [id], onDelete: SetNull)
-  messages       Message[]
-  issues         Issue[]
+  id                    String               @id @default(cuid())
+  workspaceId           String
+  /// telegram, slack, whatsapp, or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
+  source                String               @default("telegram")
+  /// Exactly one of the channel links is set.
+  integrationId         String?
+  slackIntegrationId    String?
+  helpdeskId            String?
+  whatsappIntegrationId String?
+  externalChatId        String
+  chatType              ChatType             @default(private)
+  title                 String?
+  audience              ChatAudience         @default(customer)
+  clientId              String?
+  endUserRef            String?
+  endUserName           String?
+  lastMessageAt         DateTime             @default(now())
+  /// The end user's latest message. WhatsApp only allows free-form replies within 24 hours of it.
+  lastInboundAt         DateTime?
+  createdAt             DateTime             @default(now())
+  workspace             Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  integration           TelegramIntegration? @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+  slack                 SlackIntegration?    @relation(fields: [slackIntegrationId], references: [id], onDelete: Cascade)
+  helpdesk              HelpdeskConnection?  @relation(fields: [helpdeskId], references: [id], onDelete: Cascade)
+  whatsapp              WhatsAppIntegration? @relation(fields: [whatsappIntegrationId], references: [id], onDelete: Cascade)
+  client                Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  messages              Message[]
+  issues                Issue[]
+  teamAlerts            TeamAlert[]
 
   @@unique([integrationId, externalChatId])
+  @@unique([slackIntegrationId, externalChatId])
+  @@unique([helpdeskId, externalChatId])
+  @@unique([whatsappIntegrationId, externalChatId])
   @@index([workspaceId])
 }
 
@@ -208,6 +383,9 @@ model Client {
   workspace     Workspace      @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversations Conversation[]
   contacts      Contact[]
+  invites       ClientInvite[]
+  /// Instant acknowledgement for this client's chats; null = follow the workspace setting.
+  ackEnabled    Boolean?
 
   @@unique([workspaceId, name])
   @@index([workspaceId])
@@ -307,15 +485,35 @@ model Issue {
   triageStatus    TriageStatus @default(pending)
   suggestedRepoId String?
   targetRepoId    String?
+  /// The product this issue is about, when the workspace has several systems.
+  systemId        String?
+  /// Another report of the same problem: this issue joined that one.
+  duplicateOfId   String?
+  /// First human-approved reply (the instant acknowledgement doesn't count).
+  firstReplyAt    DateTime?
+  resolvedAt      DateTime?
+  /// The fix is live (merged, deployed or released, per the workspace's deploy signal).
+  fixedAt         DateTime?
+  /// The team group was told the reply is late.
+  slaAlertedAt    DateTime?
+  /// What resolved it (diagnosis and the reply sent), for similar issues later.
+  resolution      String?
+  /// The ticket in the team's issue tracker (Linear, Jira, GitHub Issues), when one was created.
+  trackerKind     TrackerKind?
+  trackerRef      String?
+  trackerUrl      String?
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
   workspace       Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   conversation    Conversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  duplicateOf     Issue?       @relation("IssueDuplicates", fields: [duplicateOfId], references: [id], onDelete: SetNull)
+  duplicates      Issue[]      @relation("IssueDuplicates")
   tasks           Task[]
   drafts          DraftReply[]
   messages        Message[]
 
   @@index([workspaceId, status])
+  @@index([duplicateOfId])
   @@index([conversationId])
 }
 
@@ -343,6 +541,38 @@ model GitHubInstallation {
   @@index([workspaceId])
 }
 
+/// How a system's jobs read its other repos. Fixloop never holds this key.
+enum HubAccess {
+  /// No cross-repo access: investigations chain from repo to repo.
+  none
+  /// The customer's own GitHub App (made by the CLI); its key is a secret in their repo.
+  github_app
+  /// A fine-grained read-only token saved as a secret.
+  token
+}
+
+/// A product made of several repos (and databases), e.g. widget + backend + risk service.
+model System {
+  id           String       @id @default(cuid())
+  workspaceId  String
+  name         String
+  description  String?
+  /// The repo whose workflow runs the system's investigations.
+  hubRepoId    String?
+  hubAccess    HubAccess    @default(none)
+  /// { edges: [{ from, to, via }] }: which service calls which, from env var names, base URLs, compose files.
+  serviceMap   Json?
+  /// [{ name, description }]: read-only databases; each is the secret FIXLOOP_DB_<NAME> in the hub repo.
+  databases    Json?
+  createdAt    DateTime     @default(now())
+  updatedAt    DateTime     @updatedAt
+  workspace    Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  repositories Repository[]
+
+  @@unique([workspaceId, name])
+  @@index([workspaceId])
+}
+
 enum WorkflowStatus {
   unknown
   missing
@@ -359,6 +589,8 @@ model Repository {
   private             Boolean            @default(true)
   description         String?
   isInvestigationHome Boolean            @default(false)
+  /// The system (product) this repo is part of.
+  systemId            String?
   enabled             Boolean            @default(true)
   workflowStatus      WorkflowStatus     @default(unknown)
   lastCheckedAt       DateTime?
@@ -366,6 +598,7 @@ model Repository {
   updatedAt           DateTime           @updatedAt
   workspace           Workspace          @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   installation        GitHubInstallation @relation(fields: [installationRef], references: [id], onDelete: Cascade)
+  system              System?            @relation(fields: [systemId], references: [id], onDelete: SetNull)
   tasks               Task[]
 
   @@unique([installationRef, githubRepoId])
@@ -403,38 +636,39 @@ enum PrStatus {
 }
 
 model Task {
-  id              String        @id @default(cuid())
+  id              String            @id @default(cuid())
   workspaceId     String
   issueId         String?
   repositoryId    String
   type            TaskType
   mode            TaskMode
-  state           TaskState     @default(created)
+  state           TaskState         @default(created)
   instructions    Json
   baseBranch      String
   parentTaskId    String?
   createdByUserId String?
-  idempotencyKey  String        @unique
+  idempotencyKey  String            @unique
   result          Json?
   failureCategory String?
   failureSummary  String?
   prNumber        Int?
   prUrl           String?
   prBranch        String?
-  prStatus        PrStatus      @default(not_created)
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  prStatus        PrStatus          @default(not_created)
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
   dispatchedAt    DateTime?
   startedAt       DateTime?
   finishedAt      DateTime?
-  workspace       Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  issue           Issue?        @relation(fields: [issueId], references: [id], onDelete: SetNull)
-  repository      Repository    @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
-  parent          Task?         @relation("TaskFollowUp", fields: [parentTaskId], references: [id], onDelete: SetNull)
-  followUps       Task[]        @relation("TaskFollowUp")
+  workspace       Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue           Issue?            @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  repository      Repository        @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  parent          Task?             @relation("TaskFollowUp", fields: [parentTaskId], references: [id], onDelete: SetNull)
+  followUps       Task[]            @relation("TaskFollowUp")
   attempts        TaskAttempt[]
   events          TaskEvent[]
   drafts          DraftReply[]
+  pullRequests    TaskPullRequest[]
 
   @@index([workspaceId, state])
   @@index([issueId])
@@ -446,6 +680,29 @@ enum AttemptState {
   finished
   superseded
   expired
+}
+
+/// One PR of a fix. A cross-repo fix (hub mode) has one per changed repo: one change set.
+model TaskPullRequest {
+  id         String    @id @default(cuid())
+  taskId     String
+  /// owner/name
+  repository String
+  number     Int
+  url        String
+  branch     String
+  /// Merge and deploy in this order (1 first).
+  mergeOrder Int       @default(1)
+  status     PrStatus  @default(open)
+  mergeSha   String?
+  mergedAt   DateTime?
+  deployedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  task       Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
+
+  @@unique([taskId, repository])
+  @@index([repository, number])
 }
 
 model TaskAttempt {
@@ -489,22 +746,35 @@ enum DraftStatus {
   send_failed
 }
 
+enum DraftKind {
+  reply
+  /// "It's fixed": sent to every reporter once the fix is live.
+  fixed_notice
+}
+
 model DraftReply {
-  id                String      @id @default(cuid())
-  workspaceId       String
-  issueId           String
-  taskId            String?
-  body              String
-  status            DraftStatus @default(draft)
-  approvedByUserId  String?
-  sendError         String?
-  sentAt            DateTime?
-  externalMessageId String?
-  createdAt         DateTime    @default(now())
-  updatedAt         DateTime    @updatedAt
-  workspace         Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  issue             Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
-  task              Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
+  id                 String      @id @default(cuid())
+  workspaceId        String
+  issueId            String
+  taskId             String?
+  body               String
+  status             DraftStatus @default(draft)
+  approvedByUserId   String?
+  sendError          String?
+  sentAt             DateTime?
+  externalMessageId  String?
+  /// The reply the investigation would send once a support agent confirms who the reporter is (see identityCandidates).
+  ifVerifiedBody     String?
+  /// Who the investigation thinks the reporter is: [{ customer_ref, name, reason }].
+  identityCandidates Json?
+  kind               DraftKind   @default(reply)
+  /// What the machine wrote, to learn from the team's edits.
+  originalBody       String?
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+  workspace          Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  issue              Issue       @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  task               Task?       @relation(fields: [taskId], references: [id], onDelete: SetNull)
 
   @@index([workspaceId])
   @@index([issueId])
@@ -574,4 +844,113 @@ model CliToken {
 
   @@index([userId])
   @@index([workspaceId])
+}
+
+// ---------- Slack, helpdesks, issue trackers (step 8) ----------
+
+/// The customer's own Slack app (from Fixloop's manifest), installed in their Slack workspace.
+model SlackIntegration {
+  id               String            @id @default(cuid())
+  workspaceId      String
+  teamId           String
+  teamName         String?
+  botUserId        String
+  botTokenEnc      String
+  signingSecretEnc String
+  status           IntegrationStatus @default(active)
+  createdAt        DateTime          @default(now())
+  updatedAt        DateTime          @updatedAt
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations    Conversation[]
+
+  @@unique([workspaceId, teamId])
+  @@index([teamId])
+}
+
+enum HelpdeskKind {
+  zendesk
+  intercom
+  freshdesk
+  hubspot
+}
+
+/// A helpdesk the customer already uses. New tickets become issues; findings and the suggested
+/// reply go back as a private note. Nothing reaches the end customer from Fixloop.
+model HelpdeskConnection {
+  id                String            @id @default(cuid())
+  workspaceId       String
+  kind              HelpdeskKind
+  /// zendesk: the subdomain (acme); freshdesk: acme.freshdesk.com; others: empty.
+  domain            String?
+  /// Encrypted JSON with the API credentials for this kind.
+  credentialsEnc    String
+  /// The secret Fixloop gave for the helpdesk's webhook (only its hash is kept).
+  webhookSecretHash String
+  /// Post the private note as soon as the investigation finishes (notes are internal).
+  autoNote          Boolean           @default(true)
+  status            IntegrationStatus @default(active)
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations     Conversation[]
+
+  @@unique([workspaceId, kind])
+}
+
+enum TrackerKind {
+  linear
+  jira
+  github
+}
+
+/// Where "Create ticket" sends an issue. GitHub Issues uses the installed GitHub App.
+model TrackerConnection {
+  id             String            @id @default(cuid())
+  workspaceId    String
+  kind           TrackerKind
+  /// Encrypted JSON credentials (none for GitHub).
+  credentialsEnc String?
+  /// linear: { teamId }; jira: { site, projectKey, issueType }; github: { repositoryId }
+  settings       Json
+  status         IntegrationStatus @default(active)
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
+  workspace      Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind])
+}
+
+enum WhatsAppKind {
+  /// Fixloop's own number, shared by every workspace (Roadmap §1).
+  shared
+}
+
+/// WhatsApp for a workspace. Shared: customers reach it through Fixloop's number with the
+/// workspace's support link (wa.me with the start code).
+model WhatsAppIntegration {
+  id            String            @id @default(cuid())
+  workspaceId   String            @unique
+  kind          WhatsAppKind      @default(shared)
+  /// In the support link's prefilled text; the latest link a person used decides the workspace.
+  startCode     String            @unique
+  /// Only listen: one acknowledgement, and the team replies from another channel.
+  listenOnly    Boolean           @default(false)
+  status        IntegrationStatus @default(active)
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  workspace     Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  conversations Conversation[]
+  routes        WhatsAppRoute[]
+}
+
+/// Which workspace a WhatsApp user is talking to on the shared number.
+model WhatsAppRoute {
+  /// The user's WhatsApp id (their phone number, digits only).
+  waId          String              @id
+  integrationId String
+  workspaceId   String
+  updatedAt     DateTime            @updatedAt
+  integration   WhatsAppIntegration @relation(fields: [integrationId], references: [id], onDelete: Cascade)
+
+  @@index([integrationId])
 }

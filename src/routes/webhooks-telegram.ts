@@ -5,6 +5,7 @@ import { notFound, unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
 import { ingestTelegramUpdate, updateSchema } from "../integrations/telegram/ingest.js";
 import { handleOwnBotLink, handleSharedUpdate, sharedWebhookSecret } from "../integrations/telegram/shared.js";
+import { afterIngest, handleCallback, handleTeamReply } from "../integrations/telegram/team.js";
 
 export function telegramWebhookRoutes(deps: AppDeps): Router {
   const r = Router();
@@ -41,15 +42,22 @@ export function telegramWebhookRoutes(deps: AppDeps): Router {
       res.json({ ok: true, ignored: "unrecognized_update" });
       return;
     }
+    if (parsed.data.callback_query) {
+      await handleCallback(deps, integration, parsed.data.callback_query);
+      res.json({ ok: true, status: "callback" });
+      return;
+    }
     if (await handleOwnBotLink(deps, integration, parsed.data)) {
       res.json({ ok: true, status: "linked" });
       return;
     }
-    const result = await ingestTelegramUpdate(db, integration, parsed.data);
-    if (result.status === "stored") {
-      logger.info({ issueId: result.issueId, created: result.issueCreated }, "telegram message stored");
-      if (result.issueId && result.needsTriage) deps.onInboundMessage?.(result.issueId);
+    if (parsed.data.message && (await handleTeamReply(deps, integration, parsed.data.message))) {
+      res.json({ ok: true, status: "edited" });
+      return;
     }
+    const result = await ingestTelegramUpdate(db, integration, parsed.data);
+    if (result.status === "stored") logger.info({ issueId: result.issueId, created: result.issueCreated }, "telegram message stored");
+    await afterIngest(deps, result);
     res.json({ ok: true, status: result.status });
   });
 

@@ -118,7 +118,7 @@ describe("shared bot", () => {
     await post(msg({ chatId: 42, text: `/start ${b.code}` })).expect(200);
     await post(msg({ chatId: 42, text: "Where is order 5? It never arrived" })).expect(200);
     expect(await db.issue.count({ where: { workspaceId: b.user.workspaceId } })).toBe(1);
-    expect(await db.message.count({ where: { workspaceId: a.user.workspaceId } })).toBe(1);
+    expect(await db.message.count({ where: { workspaceId: a.user.workspaceId, direction: "inbound" } })).toBe(1);
 
     // A's team replies: it goes out with the shared bot's token.
     const draft = await a.user.agent.post(`/api/issues/${issueA.id}/drafts`).send({ body: "Refunded, sorry!" }).expect(201);
@@ -170,6 +170,18 @@ describe("shared bot", () => {
     expect(lastText()).toMatch(/shopb workspace/);
     await post(msg({ chatId: -100777, group: true, text: "Payout still pending since Monday" })).expect(200);
     expect(await db.issue.count({ where: { workspaceId: b.user.workspaceId } })).toBe(1);
+  });
+
+  it("a client invite link routes the chat and marks the person as client staff", async () => {
+    const { app, post, lastText } = setup();
+    const a = await useShared(app, "shopa");
+    const c = await a.user.agent.post("/api/directory/clients").send({ name: "Acme" }).expect(201);
+    const link = await a.user.agent.post(`/api/directory/clients/${c.body.client.id}/invite-link`).send({}).expect(201);
+    expect(link.body.url).toMatch(/^https:\/\/t\.me\/fixloop_shared_bot\?start=i/);
+    await post(msg({ chatId: 61, from: 61, text: `/start ${new URL(link.body.url).searchParams.get("start")}` })).expect(200);
+    expect(lastText()).toMatch(/set up as Acme staff with shopa workspace/);
+    expect(await db.telegramChatRoute.findUnique({ where: { chatId: "61" } })).toMatchObject({ workspaceId: a.user.workspaceId });
+    expect(await db.contact.findFirst({ where: { externalRef: "61" } })).toMatchObject({ role: "client_staff", clientId: c.body.client.id });
   });
 
   it("follows a group when it becomes a supergroup", async () => {

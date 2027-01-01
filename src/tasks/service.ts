@@ -49,7 +49,8 @@ export async function createTask(db: Db, input: CreateTaskInput): Promise<{ task
   if (!repo.enabled || repo.installation.status !== "active") {
     throw new HttpError(409, "repository_unavailable", "This repository is disabled or its GitHub installation is not active");
   }
-  if (input.type === "investigate" && !repo.isInvestigationHome) {
+  // The workspace home, or any repo of a system (its own workflow and secrets run the job).
+  if (input.type === "investigate" && !repo.isInvestigationHome && !repo.systemId) {
     throw new HttpError(409, "not_investigation_home", "Investigations run only in the investigation-home repository");
   }
   if (input.issueId) {
@@ -294,7 +295,9 @@ export async function sweepTasks(db: Db, now = new Date()): Promise<{ expired: n
   return { expired };
 }
 
-export function serializeTask(t: Task & { repository?: { fullName: string } }) {
+type ChangeSetPr = { repository: string; number: number; url: string; branch: string; mergeOrder: number; status: string; mergedAt?: Date | null; deployedAt?: Date | null };
+export function serializeTask(t: Task & { repository?: { fullName: string }; pullRequests?: ChangeSetPr[] }) {
+  const prs = [...(t.pullRequests ?? [])].sort((a, b) => a.mergeOrder - b.mergeOrder);
   return {
     id: t.id,
     issueId: t.issueId,
@@ -309,6 +312,14 @@ export function serializeTask(t: Task & { repository?: { fullName: string } }) {
     failureSummary: t.failureSummary,
     failureHelp: t.state === "failed" || t.state === "expired" ? failureHelp(t.failureCategory) : null,
     pr: t.prNumber ? { number: t.prNumber, url: t.prUrl, branch: t.prBranch, status: t.prStatus } : null,
+    // Every PR of the fix, in merge order; a cross-repo fix has several ("2 of 3 merged").
+    changeSet: prs.length
+      ? {
+          pullRequests: prs.map((p) => ({ repository: p.repository, number: p.number, url: p.url, branch: p.branch, mergeOrder: p.mergeOrder, status: p.status, mergedAt: p.mergedAt, deployedAt: p.deployedAt })),
+          merged: prs.filter((p) => p.status === "merged").length,
+          total: prs.length,
+        }
+      : null,
     createdAt: t.createdAt,
     dispatchedAt: t.dispatchedAt,
     startedAt: t.startedAt,

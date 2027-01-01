@@ -14,6 +14,12 @@ const defaults: Record<string, string> = {
   GITHUB_APP_ID: "12345",
   // Tests that need the shared bot set their own fake token.
   TELEGRAM_SHARED_BOT_TOKEN: "",
+  // Tests that need WhatsApp set their own values.
+  WHATSAPP_ACCESS_TOKEN: "",
+  WHATSAPP_APP_SECRET: "",
+  WHATSAPP_PHONE_NUMBER_ID: "",
+  WHATSAPP_VERIFY_TOKEN: "",
+  WHATSAPP_LISTEN_ONLY_ACK: "true",
   GITHUB_APP_SLUG: "fixloop-test",
   GITHUB_APP_CLIENT_ID: "Iv1.test",
   GITHUB_APP_CLIENT_SECRET: "test-client-secret",

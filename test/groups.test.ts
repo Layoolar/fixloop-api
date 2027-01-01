@@ -106,7 +106,7 @@ describe("group chats", () => {
     expect((await post(groupMsg({ text: "/stats@other_bot", from: 9 }))).body).toMatchObject({ status: "ignored" });
 
     expect(await db.issue.count()).toBe(1);
-    const msgs = await db.message.findMany({ where: { issueId: issue.id }, orderBy: { sentAt: "asc" } });
+    const msgs = await db.message.findMany({ where: { issueId: issue.id, direction: "inbound" }, orderBy: { sentAt: "asc" } });
     expect(msgs.map((m) => m.senderName)).toEqual(["Tobi", "Tobi", "Kemi"]);
     expect(await db.message.count({ where: { issueId: null } })).toBe(2);
     // Everyone who wrote is in the people directory.
@@ -137,7 +137,7 @@ describe("group chats", () => {
     const after = await db.issue.findUniqueOrThrow({ where: { id: issue.id } });
     expect(after.status).toBe("replied");
     expect(inbound).toEqual([]);
-    expect(await db.message.count({ where: { issueId: issue.id } })).toBe(2);
+    expect(await db.message.count({ where: { issueId: issue.id, direction: "inbound" } })).toBe(2);
   });
 
   it("linking a group to a client makes its members client staff, scoped to that client", async () => {

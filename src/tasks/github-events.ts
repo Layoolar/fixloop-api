@@ -1,6 +1,10 @@
 import type { GitHubInstallation } from "@prisma/client";
+import { commentOnTicket } from "../integrations/trackers/service.js";
 import type { Db } from "../db.js";
 import { PRODUCT } from "../product.js";
+import type { AppDeps } from "../deps.js";
+import { alertFixLive } from "../integrations/telegram/team.js";
+import { handleDeploymentStatus, handleRelease, onFixLive } from "./deploys.js";
 import { handlePullRequest } from "./fix.js";
 import { finishTask } from "./service.js";
 
@@ -70,8 +74,21 @@ export async function handleWorkflowRun(db: Db, payload: WorkflowRunPayload, ins
   return ok ? "failed" : "ok";
 }
 
-/** Entry point for workflow_run / pull_request webhooks on a linked installation. */
-export async function handleTaskGitHubEvent(db: Db, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
+/**
+ * Entry point for workflow_run, pull_request, deployment_status and release webhooks on a linked
+ * installation. A fix whose PRs are all live gets "it's fixed" drafts, posted to the team group.
+ */
+export async function handleTaskGitHubEvent(deps: Pick<AppDeps, "db" | "github" | "telegram" | "slack" | "helpdesk" | "whatsapp" | "trackers" | "config">, event: string, payload: Record<string, unknown>, inst: GitHubInstallation): Promise<void> {
+  const { db } = deps;
+  let live: string[] = [];
   if (event === "workflow_run") await handleWorkflowRun(db, payload as WorkflowRunPayload, inst);
-  else if (event === "pull_request") await handlePullRequest(db, payload, inst.id);
+  else if (event === "pull_request") live = (await handlePullRequest(db, payload, inst.id)).live;
+  else if (event === "deployment_status") live = await handleDeploymentStatus(deps, payload, inst);
+  else if (event === "release") live = await handleRelease(deps, payload, inst);
+  for (const taskId of live) {
+    const drafts = await onFixLive(db, taskId);
+    if (drafts.length) await alertFixLive(deps, taskId, drafts);
+    const task = await db.task.findUnique({ where: { id: taskId }, select: { issueId: true, prUrl: true } });
+    if (task?.issueId) await commentOnTicket(deps, task.issueId, `The fix is live${task.prUrl ? ` (${task.prUrl})` : ""}. Fixloop is asking the reporters to confirm.`);
+  }
 }
