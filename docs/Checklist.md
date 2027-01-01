@@ -420,12 +420,12 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 26: Chattaloop's Claude for trials (§7 phase 6)
 
-- [ ] A model proxy on our side for trial workspaces: short-lived per-job credential instead of a key in the runner; no storage or logging of prompts and outputs
+- [x] A model proxy on our side for trial workspaces: short-lived per-job credential instead of a key in the runner; no storage or logging of prompts and outputs
 - [ ] Anthropic zero data retention for the proxy key, if Anthropic agrees (founder)
-- [ ] Usage metering per workspace, a 14-day trial with usage limits, and a clear switch to the customer's own key when they subscribe
-- [ ] Setup screen and trust page say plainly that trial jobs send code and data to Claude through our account
-- [ ] Research: Anthropic Workload Identity Federation from GitHub Actions, for keyless own-account Claude
-- [ ] Tests: proxy tokens are per job, expire, and stop working after the trial
+- [x] Usage metering per workspace, a 14-day trial with usage limits, and a clear switch to the customer's own key when they subscribe
+- [x] Setup screen and trust page say plainly that trial jobs send code and data to Claude through our account
+- [x] Research: Anthropic Workload Identity Federation from GitHub Actions, for keyless own-account Claude ([Research-WIF.md](Research-WIF.md))
+- [x] Tests: proxy tokens are per job, expire, and stop working after the trial
 
 ## Phase 27: Polish (§7 phase 7)
 

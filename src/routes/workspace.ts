@@ -16,6 +16,7 @@ import { ACTIVE_STATES } from "../tasks/service.js";
 import { DEFAULT_ACK } from "../integrations/telegram/team.js";
 import { DEFAULT_FIXED_NOTICE } from "../tasks/deploys.js";
 import { PRODUCT } from "../product.js";
+import { trialStatus, useTrial } from "../trial/claude.js";
 
 const patchBody = z
   .object({
@@ -183,6 +184,18 @@ export function workspaceRoutes(deps: AppDeps): Router {
 
   // "Send to my developer" (Easy-Setup-Plan §3 Level 2): a one-time link that always gives the
   // Developer role and lands on the technical setup steps. Same 7-day expiry as other invites.
+  // Trial Claude: status, and "use trial Claude" (saves the pass into a repo's GitHub secrets).
+  r.get("/trial", async (req, res) => {
+    const a = auth(req);
+    res.json(await trialStatus(db, deps.config, a.workspaceId));
+  });
+
+  r.post("/trial", async (req, res) => {
+    const a = requireCan(req, "repos");
+    const body = z.object({ repositoryId: z.string().min(1).max(64) }).strict().parse(req.body);
+    res.json(await useTrial(deps, a, body.repositoryId));
+  });
+
   r.post("/handoff", async (req, res) => {
     const a = requireCan(req, "members");
     z.object({}).strict().parse(req.body ?? {});

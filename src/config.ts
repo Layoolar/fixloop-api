@@ -33,6 +33,15 @@ const schema = z.object({
   TRIAGE_MODEL: z.string().min(1).default("claude-haiku-5-5"),
   // Quick answers from Knowledge (needs ANTHROPIC_API_KEY): the suggested reply a customer may read.
   QUICK_ANSWER_MODEL: z.string().min(1).default("claude-opus-5-5"),
+  // Trial Claude (phase 26): our own Anthropic key for trial jobs, through the model proxy. Empty = no trial offer.
+  // Use a separate key with a spend limit, and ask Anthropic for zero data retention on it.
+  TRIAL_ANTHROPIC_API_KEY: z.string().default("").transform((s) => s.trim()),
+  TRIAL_DAYS: z.coerce.number().int().min(1).max(90).default(14),
+  /** Weighted tokens per workspace trial (input + output + cache writes + cache reads / 10). */
+  TRIAL_TOKEN_LIMIT: z.coerce.number().int().positive().default(30_000_000),
+  /** Weighted tokens per job, so one runaway job can't use the whole trial. */
+  TRIAL_JOB_TOKEN_LIMIT: z.coerce.number().int().positive().default(4_000_000),
+  ANTHROPIC_UPSTREAM_URL: z.string().url().default("https://api.anthropic.com"),
   // Optional: Fixloop's shared Telegram bot. Customers add it instead of creating their own.
   TELEGRAM_SHARED_BOT_TOKEN: z.string().default("").transform((s) => s.trim()),
   // Optional: Fixloop's own WhatsApp number on Meta's Cloud API (Roadmap §1). All four, or none.
@@ -98,6 +107,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   return cfg;
 }
+
+/** Trial Claude is offered on this server. */
+export const trialEnabled = (c: Pick<Config, "TRIAL_ANTHROPIC_API_KEY">) => c.TRIAL_ANTHROPIC_API_KEY !== "";
 
 /** "Connect Supabase" is set up on this server. */
 export const supabaseEnabled = (c: Pick<Config, "SUPABASE_OAUTH_CLIENT_ID">) => c.SUPABASE_OAUTH_CLIENT_ID !== "";

@@ -22,7 +22,8 @@ export function renderWorkflow(apiUrl: string, actionRef: string, opts: { databa
   const databases = dbLines ? `\n          databases: |\n${dbLines}` : "";
   return `# Fixloop helper. Save as .github/workflows/fixloop.yml on your default branch.
 # Secrets (Settings > Secrets and variables > Actions); the Setup page saves most for you:
-#   ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (Claude subscription: \`claude setup-token\`)
+#   ANTHROPIC_API_KEY, or CLAUDE_CODE_OAUTH_TOKEN (Claude subscription: \`claude setup-token\`),
+#   or FIXLOOP_PROXY_TOKEN (trial: a pass the Setup page saves; swapped for a one-job key)
 #   FIXLOOP_DATABASE_URL  read-only Postgres URL, main app only (FIXLOOP_DB_<NAME>: more databases)
 #   FIXLOOP_DB_OWNER_URL  set by Setup, used once to make that read-only login, then deleted
 #   Hub mode: variable FIXLOOP_APP_CLIENT_ID + secret FIXLOOP_APP_PRIVATE_KEY, or FIXLOOP_HUB_TOKEN
@@ -73,6 +74,7 @@ ${hubStep(false)}      - uses: ${actionRef}
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: \${{ secrets.FIXLOOP_PROXY_TOKEN }}
           database-url: \${{ secrets.FIXLOOP_DATABASE_URL }}
           db-owner-url: \${{ secrets.FIXLOOP_DB_OWNER_URL }}
           hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}${databases}
@@ -105,6 +107,7 @@ ${hubStep(true)}      - uses: ${actionRef}
           api-url: ${apiUrl}
           anthropic-api-key: \${{ secrets.ANTHROPIC_API_KEY }}
           claude-code-oauth-token: \${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          proxy-token: \${{ secrets.FIXLOOP_PROXY_TOKEN }}
           github-token: \${{ github.token }}
           hub-token: \${{ steps.hub.outputs.token || secrets.FIXLOOP_HUB_TOKEN }}
 `;

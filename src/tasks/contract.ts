@@ -197,6 +197,8 @@ export const exchangeBody = z.object({
   taskId: z.string().min(1).max(100),
   attempt: z.number().int().positive(),
   mode: z.enum(["investigate", "fix"]),
+  /** Trial Claude: the pass from the FIXLOOP_PROXY_TOKEN secret, swapped for a key for this job only. */
+  proxyPass: z.string().min(10).max(200).optional(),
 });
 
 export type InvestigationResult = z.infer<typeof investigationResult>;

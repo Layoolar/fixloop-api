@@ -54,12 +54,17 @@ model Workspace {
   /// Read-only setup progress link (hash of its token); null = none.
   progressTokenHash   String?      @unique
   progressTokenAt     DateTime?
+  /// Trial Claude (Easy setup phase 26): when the trial started, and the pass saved in the customer's GitHub.
+  trialStartedAt      DateTime?
+  trialPassHash       String?      @unique
+  trialPassEnc        String?
   createdAt           DateTime     @default(now())
   updatedAt           DateTime     @updatedAt
 
   memberships   Membership[]
   invites       WorkspaceInvite[]
   setupSessions SetupOAuthSession[]
+  modelUsage    ModelUsage[]
   telegram      TelegramIntegration[]
   conversations Conversation[]
   messages      Message[]
@@ -674,6 +679,24 @@ model SetupOAuthSession {
   @@index([expiresAt])
 }
 
+/// Trial Claude usage, one row per model call through our proxy. Token counts only: no prompts, no outputs.
+model ModelUsage {
+  id               String    @id @default(cuid())
+  workspaceId      String
+  taskId           String
+  attemptId        String
+  model            String
+  inputTokens      Int       @default(0)
+  outputTokens     Int       @default(0)
+  cacheWriteTokens Int       @default(0)
+  cacheReadTokens  Int       @default(0)
+  createdAt        DateTime  @default(now())
+  workspace        Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, createdAt])
+  @@index([attemptId])
+}
+
 model Task {
   id              String            @id @default(cuid())
   workspaceId     String
@@ -753,6 +776,9 @@ model TaskAttempt {
   githubRunUrl      String?
   jobTokenHash      String?      @unique
   jobTokenExpiresAt DateTime?
+  /// Trial Claude: a key that works for this job only, through our model proxy.
+  modelTokenHash      String?    @unique
+  modelTokenExpiresAt DateTime?
   dispatchedAt      DateTime     @default(now())
   claimedAt         DateTime?
   finishedAt        DateTime?

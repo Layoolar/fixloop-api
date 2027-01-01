@@ -41,6 +41,8 @@ export interface AppDeps {
   crawlIo?: CrawlIo;
   /** Writes quick answers from Knowledge on our side; absent without a model key. */
   quickAnswers?: QuickAnswerClient;
+  /** Trial Claude proxy: how we reach Anthropic; tests pass a fake. Defaults to fetch. */
+  modelFetch?: typeof fetch;
   /** Supabase Management API ("Connect Supabase"); defaults to the real one. */
   supabase?: SupabaseApi;
   /** Shared request counter; tests pass their own. */

@@ -13,7 +13,10 @@ Short list. Details in [Deploy.md](Deploy.md).
 - `ENCRYPTION_KEY`, `SESSION_SECRET`: new random values, never the dev ones
 - `ANTHROPIC_API_KEY`: sorting messages and quick answers
 - `QUICK_ANSWER_MODEL`: Opus 5.5 by default; Haiku to save money
-- `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 25 or later: `cea0906`)
+- `TRIAL_ANTHROPIC_API_KEY`: a separate Anthropic key just for trials, with a monthly spend limit set in the Anthropic Console (empty = no trial offer)
+- Ask Anthropic for zero data retention on that trial key
+- Check `TRIAL_DAYS` (14), `TRIAL_TOKEN_LIMIT`, `TRIAL_JOB_TOKEN_LIMIT` fit your budget
+- `ACTION_REF`: the commit SHA of the released fixloop-actions (now needs phase 26 or later: `4e93d65`)
 
 ## GitHub
 - Production GitHub App: callback `https://api.chattaloop.com/api/github/callback`, webhook `https://api.chattaloop.com/api/webhooks/github`

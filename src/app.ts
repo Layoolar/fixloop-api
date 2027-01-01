@@ -22,6 +22,7 @@ import { draftRoutes } from "./routes/drafts.js";
 import { agentRoutes } from "./routes/agent.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { supabaseRoutes } from "./routes/supabase.js";
+import { proxyModelCall } from "./trial/claude.js";
 import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
 
 declare global {
@@ -40,6 +41,15 @@ export function createApp(deps: AppDeps) {
   app.set("trust proxy", 1);
   // Prisma returns BigInt for GitHub ids; JSON.stringify cannot handle BigInt natively.
   app.set("json replacer", (_key: string, value: unknown) => (typeof value === "bigint" ? value.toString() : value));
+
+  // Trial Claude proxy: large request bodies pass through as bytes, before the JSON parser.
+  app.use("/api/model", express.raw({ type: () => true, limit: "32mb" }), async (req, res) => {
+    if (req.method !== "POST") {
+      res.status(405).json({ type: "error", error: { type: "invalid_request_error", message: "POST only" } });
+      return;
+    }
+    await proxyModelCall(deps, req, res);
+  });
 
   app.use(
     express.json({
