@@ -370,6 +370,8 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [ ] Plain words on the default screens (glossary §6); technical words only under "developer details"
 - [ ] "Add the helper file to GitHub" button: opens GitHub's new-file page with the workflow filled in (`?filename=&value=`); the step ticks itself when the file appears. Check GitHub's URL length limit
 - [ ] Automatic repository choice: turn on every repository the App can see, pick the main app (one repo, or name and language score), ask only on a tie
+- [ ] Picture guide on the GitHub App step: which account or organization to pick, and what "all repositories" vs "only select" means
+- [ ] Several repositories turned on: offer "Treat these as one product?" (a system, §4.3); hub mode stays under "Advanced"
 - [ ] Descriptions from GitHub's description and language; the first connection test writes a better one-line description from inside the runner (editable)
 - [ ] Automatic connection test when the helper file and a Claude secret are in place, with live plain-language progress
 - [ ] Readable errors: every connection-test failure becomes one sentence of what, one of why, and one button (§4.4)
@@ -377,7 +379,9 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 22: Value without GitHub (§7 phase 2)
 
-- [ ] Channel tiles on the first screen: WhatsApp (our number, support link and QR code), Telegram (shared bot by default), Slack, helpdesk
+- [ ] Sign-up asks for the company name and uses it as the workspace name
+- [ ] Channel tiles on the first screen: WhatsApp (our number, support link and QR code), Telegram (shared bot by default; "Use my own bot" under "More options"), Slack, helpdesk (pick the tool, then at most 2 screens)
+- [ ] One-click "Add to Slack" with a Chattaloop Slack app (distributed app, OAuth install); the customer's own app from the manifest stays under "More options". Founder creates and submits the Slack app
 - [ ] Website import into Knowledge: crawl the public pages of a given address (same domain only, page and size limits, robots.txt respected), store as articles, re-crawl on demand
 - [ ] File import into Knowledge (PDF, Word, text) and typed FAQs
 - [ ] Quick answers from Knowledge: a draft written on our side from the customer's message plus the workspace's Knowledge only (what triage already sees); says when account data is needed and points to Level 2. In every plan
@@ -398,6 +402,7 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [ ] API: repository public key and secret-name listing through the installation; a relay endpoint that accepts only sealed values and never logs them
 - [ ] Browser sealing with libsodium sealed box (GitHub's documented method); the value never reaches our API unsealed
 - [ ] Ticks per secret from the names GitHub lists
+- [ ] Claude step offers three choices: our Claude for the trial (Phase 26), your own API key (default), your Claude subscription (under "Advanced", terminal)
 - [ ] Guided Anthropic key: a button to Anthropic's key page, a paste box, saved with the sealed flow
 - [ ] Fallback without the permission: a link to GitHub's secret page, with copy buttons for the name
 - [ ] Trust page and docs: "your browser locks it with GitHub's lock", and the caveat that the page code comes from us
@@ -408,6 +413,7 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [ ] Paste once: the owner address is saved as a temporary GitHub secret (sealed); a one-time `db_setup` job in the customer's GitHub creates the read-only user, saves its address as `FIXLOOP_DATABASE_URL` (sealed in the runner with the repo's public key, relayed by us) and deletes the temporary secret
 - [ ] Supabase sign-in (partner OAuth): create the read-only role through their API, save the address to GitHub. Check what Supabase's OAuth allows first
 - [ ] Neon sign-in (partner OAuth): the same. Check what Neon's OAuth allows first
+- [ ] "Go deeper" page: one card each for the database, fixes, logs, issue trackers and the team (invite teammates, team group with Approve buttons), each showing done or not
 - [ ] "Fixes as pull requests" card: a deep link to the Actions setting with a screenshot; detect the setting if GitHub allows it
 - [ ] Log-tool and tracker keys saved with the same sealed flow
 - [ ] Tests for the `db_setup` task (Action side: the owner address is never printed, the temporary secret is removed, failure leaves no user behind)
@@ -416,7 +422,7 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 - [ ] A model proxy on our side for trial workspaces: short-lived per-job credential instead of a key in the runner; no storage or logging of prompts and outputs
 - [ ] Anthropic zero data retention for the proxy key, if Anthropic agrees (founder)
-- [ ] Usage metering per workspace, trial limits, and a clear switch to the customer's own key when they subscribe
+- [ ] Usage metering per workspace, a 14-day trial with usage limits, and a clear switch to the customer's own key when they subscribe
 - [ ] Setup screen and trust page say plainly that trial jobs send code and data to Claude through our account
 - [ ] Research: Anthropic Workload Identity Federation from GitHub Actions, for keyless own-account Claude
 - [ ] Tests: proxy tokens are per job, expire, and stop working after the trial
@@ -428,5 +434,7 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [ ] 30-second captioned video per step (founder records; the pages embed them)
 - [ ] Nudges: at most two messages (email or WhatsApp) with a link back to the exact step
 - [ ] "Book a 15-minute setup call" button for the first customers
-- [ ] Setup funnel: step started, finished and failed events without personal data; an internal page with drop-off and time per step
+- [ ] Setup funnel: step started, finished and failed events without personal data; an internal page with drop-off and time per step. Targets: 70% of sign-ups reach a first draft, median time to first draft under 5 minutes, Level 2 under 5 minutes for a developer
+- [ ] The CLI and the Claude Code plugin still work with the new flow (automatic repo pick, same steps), with tests
+- [ ] Google sign-in (later)
 - [ ] Landing page and docs updated to the new setup (minutes instead of 20, quick answers, trial without a key); real pricing replaces the placeholder (founder)
