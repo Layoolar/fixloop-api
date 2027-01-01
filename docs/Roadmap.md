@@ -35,7 +35,15 @@ Each customer connects their own WhatsApp Business number. They do Meta's verifi
 
 Plan: [Easy-Setup-Plan.md](Easy-Setup-Plan.md). Value before GitHub, no terminal, hand-off to a developer, secrets saved from the browser.
 
-## 4. Knowledge base: public and team-only (later)
+## 4. WooCommerce shops (now)
+
+Current focus. One plugin, one "Connect" click: order status and tracking (after an ownership check), products and pages in Knowledge, a chat box on the shop. Plan: [WooCommerce-Plan.md](WooCommerce-Plan.md). Checklist: Phases 29–33. New repo `fixloop-wordpress`; no new server.
+
+## 5. Non-technical founders with Postgres on AWS (deferred)
+
+Most AWS databases are private, so GitHub's runners can't reach them, and the founder can't build the connection link alone. Problem and options A–H: [Non-Tech-AWS-Setup.md](Non-Tech-AWS-Setup.md). Checklist: Phase 28 (deferred).
+
+## 6. Knowledge base: public and team-only (later)
 
 Build a knowledge base per workspace from two sources:
 
@@ -49,7 +57,7 @@ Two audiences:
 
 Both feed quick answers and investigations. A public article never includes anything from a team-only one.
 
-## 5. Open items from the checklist
+## 7. Open items from the checklist
 
 - Live tests with real keys: Slack, helpdesks, logs, trackers, GitHub App permissions (Issues read/write, Deployments read, deployment status).
 - Publish the `fixloop` CLI to npm.

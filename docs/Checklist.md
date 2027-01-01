@@ -438,3 +438,66 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 - [x] The CLI and the Claude Code plugin still work with the new flow (automatic repo pick, same steps), with tests
 - [ ] Google sign-in (later)
 - [x] Landing page and docs updated to the new setup (minutes instead of 20, quick answers, trial without a key); real pricing replaces the placeholder (founder: pricing still open, see Go-Live.md)
+
+---
+
+## Phase 28: Non-technical founder with Postgres on AWS (DEFERRED)
+
+> Added 2027-01-01. **Deferred: WooCommerce shops come first** ([WooCommerce-Plan.md](WooCommerce-Plan.md), Phases 29–33). Problem, current steps and options A–H in [Non-Tech-AWS-Setup.md](Non-Tech-AWS-Setup.md). Short version: most AWS databases are private, so GitHub's runners can't reach them, and the founder can't build the connection link alone.
+
+- [ ] C. Link builder on the Database card (endpoint, port, user, password, database); adds `sslmode=require` for `*.rds.amazonaws.com`, also for pasted links
+- [ ] D. Clear error when an RDS host times out: "Your database is private to AWS", with buttons for A, E and F
+- [ ] A. RDS host detected: "Send to my developer" shown first on the Database card (Phase 23 hand-off)
+- [ ] B. Setup helper chat and `SETUP_GUIDE` learn the AWS steps (endpoint, Secrets Manager password, "Publicly accessible", when to hand off); AWS video slot
+- [ ] E. One-click CloudFormation template that runs our self-hosted runner (`fixloop runner`, `FIXLOOP_RUNS_ON`) inside their VPC
+- [ ] H. Code-only first: the AWS path says plainly the database can come later; answers that need account data say so
+- [ ] F. Guided public access (security-group rule for GitHub's IP ranges) with the risks spelled out; last resort
+- [ ] G. "Connect AWS" helper: cross-account IAM role by quick-create link, list databases, do E or F for them (needs an AWS security review; only if many AWS customers ask)
+- [ ] Tests for C, D and A (RDS host detection, sslmode added, error text)
+
+---
+
+> Added 2027-01-01: WooCommerce shops (current focus). Design in [WooCommerce-Plan.md](WooCommerce-Plan.md) (§ numbers in this part point there). Plugin in the new repo `fixloop-wordpress`; no new server.
+
+## Phase 29: Plugin basics and connect (§3, §4.1–4.2)
+
+- [ ] New repo `fixloop-wordpress`: plugin skeleton (GPL, PHP 7.4+), Chattaloop menu and settings page, HPOS compatibility declared
+- [ ] Connect flow: "Connect to Chattaloop" → approve on chattaloop.com → per-shop secret shared; API stores it encrypted; disconnect on both sides
+- [ ] Signed calls both ways (HMAC, timestamp, one-time number); HTTPS only
+- [ ] API: shop connection model, SSRF guard for calls to shops (fixed address, private IPs blocked after DNS, path prefix, timeouts, size limits)
+- [ ] Tests: plugin (PHPUnit + Brain Monkey) and API (signature, replay refused, SSRF guard, tenant isolation)
+
+## Phase 30: Products and pages into Knowledge (§4.3)
+
+- [ ] Plugin sends products (name, price, stock status, short description, link) and chosen pages (shipping, returns, FAQ); resends on save or publish; removes deleted ones
+- [ ] API: stores them as Knowledge articles from the shop; a sync count on the done screen
+- [ ] Tests: sync, update and delete; other workspaces never see them
+
+## Phase 31: Order lookups in answers (§4.4–4.5, §5)
+
+- [ ] Plugin endpoints `find_order` (order number + matching billing email or phone) and `product_availability`; smallest useful data; rate limit; owner-visible lookup log
+- [ ] Quick answers gain the tools through Claude tool use; tool results treated as untrusted data; asks for order number and email when missing
+- [ ] WhatsApp sender's phone matching the billing phone counts as ownership
+- [ ] Tests: no data without a match, no address or payment fields, drafts still need approval
+
+## Phase 32: Website chat box (§4.6)
+
+- [ ] New channel `source = "web"`: chat script served by us, added to shop pages by the plugin; the one-channel rule in the database updated
+- [ ] Approved replies appear in the box; returning visitors see replies (same browser)
+- [ ] WhatsApp and Telegram buttons from the shop's support links
+- [ ] Tests: delivery, a visitor only sees their own chat, rate limits
+
+## Phase 33: Setup path, docs and listing (§6)
+
+- [ ] "I use WooCommerce" tile in setup; done screen with synced count and "Try it" link
+- [ ] Plugin zip download until the WordPress.org listing is approved
+- [ ] WordPress.org readme (external service section, terms and privacy links), screenshots; founder submits the plugin
+- [ ] Docs page for shop owners; landing page section
+- [ ] Live test on a real staging shop (founder provides)
+
+## Later (WooCommerce)
+
+- [ ] Signed-in shop customers: `my_orders` with identity vouched for by the plugin (§8.3)
+- [ ] Opt-in auto-send for order-status-only answers (§8.1)
+- [ ] Actions with team approval: resend order email, order note, cancel unpaid order (§9)
+- [ ] Shop health alerts (§9)
