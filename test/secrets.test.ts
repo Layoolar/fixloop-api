@@ -56,6 +56,20 @@ describe("save to GitHub from the browser", () => {
     expect((await user.agent.get(`/api/github/repositories/${repo.id}/secrets`).expect(200)).body.saved).toEqual(["ANTHROPIC_API_KEY"]);
   });
 
+  it("saving a Claude key starts the connection test once the helper file is there", async () => {
+    const { github, user, repo } = await setup();
+    github.secretsAllowed.add("acme/api");
+    await db.repository.update({ where: { id: repo.id }, data: { isInvestigationHome: true, workflowStatus: "present" } });
+    const first = await user.agent.put(`/api/github/repositories/${repo.id}/secrets/ANTHROPIC_API_KEY`).send({ encryptedValue: sealed(), keyId: "key-1" }).expect(200);
+    expect(first.body.testStarted).toBe(true);
+    // A test is already running: saving again doesn't start another; other secrets never start one.
+    const again = await user.agent.put(`/api/github/repositories/${repo.id}/secrets/ANTHROPIC_API_KEY`).send({ encryptedValue: sealed(), keyId: "key-1" }).expect(200);
+    expect(again.body.testStarted).toBe(false);
+    const logs = await user.agent.put(`/api/github/repositories/${repo.id}/secrets/SENTRY_AUTH_TOKEN`).send({ encryptedValue: sealed(), keyId: "key-1" }).expect(200);
+    expect(logs.body.testStarted).toBe(false);
+    expect(await db.task.count({ where: { repositoryId: repo.id, type: "connection_test" } })).toBe(1);
+  });
+
   it("another workspace can't read the key or save into the repo", async () => {
     const { github, app, repo } = await setup();
     github.secretsAllowed.add("acme/api");

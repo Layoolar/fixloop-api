@@ -23,7 +23,7 @@ export const SETUP_GUIDE = `${N} is a support agent. Customer messages arrive fr
 
 Setup has two levels.
 Level 1, start answering (no code, a few minutes):
-- Channel: pick where customers message you. Telegram: use ${N}'s shared bot (one click) or your own bot from @BotFather. WhatsApp: ${N}'s shared number or your own. Slack: "Add to Slack". Helpdesk: paste its API key.
+- Channel: pick where customers message you. Telegram: use ${N}'s shared bot (one click) or your own bot from @BotFather. WhatsApp: ${N}'s shared number (connecting your own WhatsApp number isn't available yet). Slack: "Add to Slack". Helpdesk: paste its API key.
 - Teach: paste your website address (${N} reads the public pages), upload PDF/Word/text files, or type questions and answers. This is "Knowledge".
 - Try it: send a test message; a suggested answer from Knowledge appears in the inbox. Then you are live and get a support link and QR code.
 Level 2, connect your app (for answers about orders and accounts, and bug fixes). Often done by a developer: "Send to my developer" makes an invite link.
