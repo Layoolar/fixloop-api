@@ -290,6 +290,8 @@ export async function sendAck(deps: Deps, issueId: string): Promise<boolean> {
   if (c.audience !== "customer" || isHelpdesk(c) || !channelActive(c)) return false;
   const enabled = c.client?.ackEnabled ?? issue.workspace.ackEnabled;
   if (!enabled) return false;
+  // A listen-only WhatsApp line can be set to stay fully silent (WHATSAPP_LISTEN_ONLY_ACK=false).
+  if (c.whatsapp?.listenOnly && !deps.config.WHATSAPP_LISTEN_ONLY_ACK) return false;
   const text = issue.workspace.ackText?.trim() || DEFAULT_ACK;
   const first = await deps.db.message.findFirst({ where: { issueId, direction: "inbound" }, orderBy: { sentAt: "asc" } });
   const replyTo = c.chatType === "group" ? replyTarget(c, first) : null;

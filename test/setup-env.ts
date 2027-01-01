@@ -19,6 +19,7 @@ const defaults: Record<string, string> = {
   WHATSAPP_APP_SECRET: "",
   WHATSAPP_PHONE_NUMBER_ID: "",
   WHATSAPP_VERIFY_TOKEN: "",
+  WHATSAPP_LISTEN_ONLY_ACK: "true",
   GITHUB_APP_SLUG: "fixloop-test",
   GITHUB_APP_CLIENT_ID: "Iv1.test",
   GITHUB_APP_CLIENT_SECRET: "test-client-secret",

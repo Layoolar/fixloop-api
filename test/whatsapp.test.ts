@@ -35,9 +35,9 @@ function payload(messages: unknown[], name = "Alice", phoneNumberId = WHATSAPP_E
   };
 }
 
-function setup(enabled = true) {
+function setup(enabled = true, extra: Partial<ReturnType<typeof loadConfig>> = {}) {
   const whatsapp = new FakeWhatsApp();
-  const config = enabled ? { ...loadConfig(), ...WHATSAPP_ENV } : loadConfig();
+  const config = enabled ? { ...loadConfig(), ...WHATSAPP_ENV, ...extra } : loadConfig();
   const app = makeApp({ whatsapp, config });
   const post = (body: unknown, secret = WHATSAPP_ENV.WHATSAPP_APP_SECRET) => {
     const raw = JSON.stringify(body);
@@ -184,6 +184,17 @@ describe("WhatsApp on Fixloop's number", () => {
     const res = await owner.agent.post(`/api/drafts/${draft.id}/approve`).expect(409);
     expect(res.body.error.code ?? res.body.code).toBe("listen_only");
     expect((await owner.agent.get(`/api/issues/${issue.id}`).expect(200)).body.conversation.listenOnly).toBe(true);
+  });
+
+  it("listen-only with WHATSAPP_LISTEN_ONLY_ACK=false: sends nothing at all", async () => {
+    const s = setup(true, { WHATSAPP_LISTEN_ONLY_ACK: false });
+    const { owner, code } = await turnOn(s);
+    await owner.agent.patch("/api/connections/whatsapp").send({ listenOnly: true }).expect(200);
+    await s.post(payload([waText(ALICE, `Hi Acme, I need help. (${code})`)])).expect(200);
+    await s.post(payload([waText(ALICE, "transfer 88 is stuck")])).expect(200);
+    expect(s.whatsapp.to(ALICE)).toHaveLength(0);
+    const issue = await db.issue.findFirstOrThrow();
+    expect(await db.message.count({ where: { issueId: issue.id, direction: "outbound" } })).toBe(0);
   });
 
   it("the latest link decides the workspace; turning off stops new messages", async () => {

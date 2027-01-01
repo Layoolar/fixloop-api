@@ -38,6 +38,12 @@ const schema = z.object({
   WHATSAPP_APP_SECRET: z.string().default("").transform((s) => s.trim()),
   WHATSAPP_PHONE_NUMBER_ID: z.string().default("").transform((s) => s.trim()).pipe(z.string().regex(/^\d*$/, "must be the numeric phone number ID")),
   WHATSAPP_VERIFY_TOKEN: z.string().default("").transform((s) => s.trim()),
+  // Listen-only WhatsApp lines: send the one automatic message (greeting and "we got your message")?
+  // false = Fixloop sends nothing on those lines; the team answers from its usual channel.
+  WHATSAPP_LISTEN_ONLY_ACK: z
+    .enum(["true", "false"])
+    .default("true")
+    .transform((s) => s === "true"),
   GITHUB_APP_ID: z.string().regex(/^\d+$/, "must be the numeric App ID"),
   GITHUB_APP_SLUG: z.string().min(1),
   GITHUB_APP_PRIVATE_KEY: z.string().default("").transform(normalizePem),

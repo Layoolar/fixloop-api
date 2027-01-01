@@ -12,7 +12,7 @@ All customers message one WhatsApp number owned by Fixloop, through Meta's Cloud
 - Route each sender to a workspace the same way as the shared Telegram bot: a support link (`wa.me/<number>?text=<code>`) sets who a person is talking to, and the latest link they opened wins.
 - Map the sender's phone number to a person and client (people directory, client mapping).
 - Replies go out only inside the 24-hour window (non-template messages). Outside it, the draft goes to the team instead of WhatsApp.
-- Optional "listen only" mode: one short acknowledgement, and the team replies elsewhere.
+- Optional "listen only" mode: one short acknowledgement, and the team replies elsewhere. `WHATSAPP_LISTEN_ONLY_ACK=false` makes those lines fully silent (no greeting, no acknowledgement).
 - Server settings in `.env`: phone number ID, system user token (does not expire), app secret, verify token, the number for links.
 - Tests with a fake Meta API; live test with Meta's test number, then a real number.
 

@@ -190,7 +190,7 @@ async function handleMessage(deps: Deps, m: WaMessage, name: string | null): Pro
     // Anything typed besides the link's own text is the first message.
     const rest = content.text.replace(CODE_RE, "").replace(/^\s*hi\b.*?\bI need help\.?\s*\(?\s*\)?\s*$/i, "").trim();
     if (!rest && !content.attachments.length) {
-      await say(`Hi! You're now talking to ${integration.workspace.name}. Tell us what's going on and we'll get back to you here.`);
+      if (!integration.listenOnly || config.WHATSAPP_LISTEN_ONLY_ACK) await say(`Hi! You're now talking to ${integration.workspace.name}. Tell us what's going on and we'll get back to you here.`);
       return { status: "started" };
     }
     return ingest(deps, integration, m, name, { ...content, text: rest });
