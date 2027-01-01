@@ -3,6 +3,8 @@ import { z } from "zod";
 import type { AppDeps } from "../deps.js";
 import { auth, requireAuth } from "../auth/middleware.js";
 import { requireCan } from "../auth/roles.js";
+import { chatSettingsBody } from "../chat/service.js";
+import { audit } from "../lib/audit.js";
 import { badRequest, HttpError, notFound } from "../lib/errors.js";
 import { applySync, syncBody, syncView } from "../shops/sync.js";
 import { callShop, checkShop, createConnectCode, disconnectShop, exchangeConnectCode, serializeShop, verifyShopRequest } from "../shops/service.js";
@@ -71,6 +73,17 @@ export function shopRoutes(deps: AppDeps): Router {
     res.status(202).json({ ok: true });
   });
 
+  // The chat box on the shop's pages: on or off, colour, greeting, WhatsApp and Telegram buttons.
+  r.patch("/chat", async (req, res) => {
+    const a = requireCan(req, "integrations");
+    const { enabled, color, greeting, links } = chatSettingsBody.parse(req.body);
+    const shop = await current(a.workspaceId);
+    if (!shop) throw notFound("No shop is connected");
+    const after = await db.shopConnection.update({ where: { id: shop.id }, data: { chatEnabled: enabled, chatColor: color, chatGreeting: greeting, chatLinks: links } });
+    await audit(db, { workspaceId: a.workspaceId, actorType: "user", actorId: a.userId, action: "shop.chat_updated", targetType: "shop", targetId: shop.id, metadata: { enabled: after.chatEnabled } });
+    res.json({ shop: serializeShop(after) });
+  });
+
   r.delete("/", async (req, res) => {
     const a = requireCan(req, "integrations");
     const shop = await current(a.workspaceId);
@@ -94,7 +107,7 @@ export function pluginRoutes(deps: AppDeps): Router {
   r.post("/exchange", async (req, res) => {
     const body = exchangeBody.parse(req.body);
     const out = await exchangeConnectCode(deps, { code: body.code, verifier: body.verifier, siteUrl: body.site_url, pluginVersion: body.plugin_version ?? null });
-    res.json({ shop_id: out.shopId, secret: out.secret, workspace: out.workspace });
+    res.json({ shop_id: out.shopId, secret: out.secret, workspace: out.workspace, chat_key: out.chatKey });
   });
 
   // The plugin saved the secret: call it back (after answering) to check the shop can be reached.
@@ -108,7 +121,7 @@ export function pluginRoutes(deps: AppDeps): Router {
   r.post("/status", async (req, res) => {
     const shop = await verifyShopRequest(db, req);
     const ws = await db.workspace.findUniqueOrThrow({ where: { id: shop.workspaceId }, select: { name: true } });
-    res.json({ workspace: ws.name, reachable: shop.status === "active" && !!shop.verifiedAt, checked: !!shop.verifiedAt || !!shop.lastError, problem: shop.lastError, sync: syncView(shop) });
+    res.json({ workspace: ws.name, reachable: shop.status === "active" && !!shop.verifiedAt, checked: !!shop.verifiedAt || !!shop.lastError, problem: shop.lastError, sync: syncView(shop), chat_key: shop.chatKey, chat_on: shop.chatEnabled });
   });
 
   // Products and pages, one part at a time.

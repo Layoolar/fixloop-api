@@ -23,6 +23,7 @@ import { agentRoutes } from "./routes/agent.js";
 import { connectionRoutes } from "./routes/connections.js";
 import { supabaseRoutes } from "./routes/supabase.js";
 import { pluginRoutes, shopRoutes } from "./routes/shops.js";
+import { chatRoutes, chatScriptRoute } from "./routes/chat.js";
 import { internalRoutes } from "./routes/internal.js";
 import { proxyModelCall } from "./trial/claude.js";
 import { channelWebhookRoutes } from "./routes/webhooks-channels.js";
@@ -120,6 +121,9 @@ export function createApp(deps: AppDeps) {
   app.use("/api/supabase", supabaseRoutes(deps));
   app.use("/api/shops", shopRoutes(deps));
   app.use("/api/plugin", pluginRoutes(deps));
+  // The chat box on shops' websites.
+  app.get("/chat/v1.js", chatScriptRoute);
+  app.use("/api/chat", chatRoutes(deps, limiter));
   app.use("/api/internal", internalRoutes(deps));
   app.use("/api/github", githubRoutes(deps));
   app.use("/api/webhooks/github", githubWebhookRoutes(deps));

@@ -31,7 +31,8 @@ export type ChannelRef =
   | { kind: "telegram"; integrationId: string }
   | { kind: "slack"; slackIntegrationId: string }
   | { kind: "helpdesk"; helpdeskId: string; source: "zendesk" | "intercom" | "freshdesk" | "hubspot" }
-  | { kind: "whatsapp"; whatsappIntegrationId: string };
+  | { kind: "whatsapp"; whatsappIntegrationId: string }
+  | { kind: "web"; shopId: string };
 
 export interface InboundMessage {
   workspaceId: string;
@@ -61,6 +62,7 @@ function conversationKey(c: ChannelRef, chatId: string): Prisma.ConversationWher
   if (c.kind === "telegram") return { integrationId_externalChatId: { integrationId: c.integrationId, externalChatId: chatId } };
   if (c.kind === "slack") return { slackIntegrationId_externalChatId: { slackIntegrationId: c.slackIntegrationId, externalChatId: chatId } };
   if (c.kind === "whatsapp") return { whatsappIntegrationId_externalChatId: { whatsappIntegrationId: c.whatsappIntegrationId, externalChatId: chatId } };
+  if (c.kind === "web") return { shopId_externalChatId: { shopId: c.shopId, externalChatId: chatId } };
   return { helpdeskId_externalChatId: { helpdeskId: c.helpdeskId, externalChatId: chatId } };
 }
 
@@ -68,6 +70,7 @@ function channelLink(c: ChannelRef) {
   if (c.kind === "telegram") return { integrationId: c.integrationId };
   if (c.kind === "slack") return { slackIntegrationId: c.slackIntegrationId };
   if (c.kind === "whatsapp") return { whatsappIntegrationId: c.whatsappIntegrationId };
+  if (c.kind === "web") return { shopId: c.shopId };
   return { helpdeskId: c.helpdeskId };
 }
 

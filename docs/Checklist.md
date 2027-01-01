@@ -482,10 +482,10 @@ Built in this order on the `feat/roadmap` branch; each step is committed and pus
 
 ## Phase 32: Website chat box (§4.6)
 
-- [ ] New channel `source = "web"`: chat script served by us, added to shop pages by the plugin; the one-channel rule in the database updated
-- [ ] Approved replies appear in the box; returning visitors see replies (same browser)
-- [ ] WhatsApp and Telegram buttons from the shop's support links
-- [ ] Tests: delivery, a visitor only sees their own chat, rate limits
+- [x] New channel `source = "web"`: chat script served by us, added to shop pages by the plugin; the one-channel rule in the database updated
+- [x] Approved replies appear in the box; returning visitors see replies (same browser)
+- [x] WhatsApp and Telegram buttons from the shop's support links
+- [x] Tests: delivery, a visitor only sees their own chat, rate limits
 
 ## Phase 33: Setup path, docs and listing (§6)
 

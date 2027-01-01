@@ -365,13 +365,14 @@ enum ChatAudience {
 model Conversation {
   id                    String               @id @default(cuid())
   workspaceId           String
-  /// telegram, slack, whatsapp, or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
+  /// telegram, slack, whatsapp, web (a shop's chat box), or the helpdesk kind (zendesk, intercom, freshdesk, hubspot).
   source                String               @default("telegram")
   /// Exactly one of the channel links is set.
   integrationId         String?
   slackIntegrationId    String?
   helpdeskId            String?
   whatsappIntegrationId String?
+  shopId                String?
   externalChatId        String
   chatType              ChatType             @default(private)
   title                 String?
@@ -388,6 +389,7 @@ model Conversation {
   slack                 SlackIntegration?    @relation(fields: [slackIntegrationId], references: [id], onDelete: Cascade)
   helpdesk              HelpdeskConnection?  @relation(fields: [helpdeskId], references: [id], onDelete: Cascade)
   whatsapp              WhatsAppIntegration? @relation(fields: [whatsappIntegrationId], references: [id], onDelete: Cascade)
+  shop                  ShopConnection?      @relation(fields: [shopId], references: [id], onDelete: Cascade)
   client                Client?              @relation(fields: [clientId], references: [id], onDelete: SetNull)
   messages              Message[]
   issues                Issue[]
@@ -397,6 +399,7 @@ model Conversation {
   @@unique([slackIntegrationId, externalChatId])
   @@unique([helpdeskId, externalChatId])
   @@unique([whatsappIntegrationId, externalChatId])
+  @@unique([shopId, externalChatId])
   @@index([workspaceId])
 }
 
@@ -1071,6 +1074,14 @@ model ShopConnection {
   syncedAt          DateTime?
   productCount      Int               @default(0)
   pageCount         Int               @default(0)
+  /// The chat box on the shop's pages. The key is public: it only says which shop a page belongs to.
+  chatKey           String            @unique @default(uuid())
+  chatEnabled       Boolean           @default(true)
+  chatColor         String?
+  chatGreeting      String?
+  /// Show WhatsApp and Telegram buttons, for the channels that are on.
+  chatLinks         Boolean           @default(true)
+  conversations     Conversation[]
   connectedByUserId String?
   createdAt         DateTime          @default(now())
   updatedAt         DateTime          @updatedAt

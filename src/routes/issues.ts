@@ -118,7 +118,7 @@ export function issueRoutes(deps: AppDeps): Router {
     const issue = await db.issue.findFirst({
       where: { id: String(req.params.id), workspaceId: a.workspaceId },
       include: {
-        conversation: { include: { integration: { select: { botUsername: true, status: true } }, slack: { select: { teamName: true, status: true } }, helpdesk: { select: { kind: true, status: true } }, whatsapp: { select: { status: true, listenOnly: true } }, client: true } },
+        conversation: { include: { integration: { select: { botUsername: true, status: true } }, slack: { select: { teamName: true, status: true } }, helpdesk: { select: { kind: true, status: true } }, whatsapp: { select: { status: true, listenOnly: true } }, shop: { select: { status: true, chatEnabled: true } }, client: true } },
         duplicateOf: { select: { id: true, summary: true, status: true } },
         duplicates: { select: { id: true, summary: true, status: true, createdAt: true, conversation: { select: { title: true, endUserName: true, client: { select: { name: true } } } } }, orderBy: { createdAt: "asc" } },
       },
@@ -179,7 +179,7 @@ export function issueRoutes(deps: AppDeps): Router {
         client: issue.conversation.client ? { id: issue.conversation.client.id, name: issue.conversation.client.name } : null,
         endUserName: issue.conversation.endUserName,
         bot: issue.conversation.integration?.botUsername ?? issue.conversation.slack?.teamName ?? null,
-        botActive: (issue.conversation.integration ?? issue.conversation.slack ?? issue.conversation.helpdesk ?? issue.conversation.whatsapp)?.status === "active",
+        botActive: issue.conversation.shop ? issue.conversation.shop.status !== "removed" && issue.conversation.shop.chatEnabled : (issue.conversation.integration ?? issue.conversation.slack ?? issue.conversation.helpdesk ?? issue.conversation.whatsapp)?.status === "active",
         /** Helpdesk tickets: "Approve" posts a private note; the team replies from the helpdesk. */
         noteOnly: !!issue.conversation.helpdesk,
         /** WhatsApp in listen-only mode: replies go out from another channel, not from Fixloop. */

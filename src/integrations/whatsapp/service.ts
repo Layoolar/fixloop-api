@@ -35,16 +35,18 @@ export function supportLink(displayNumber: string, code: string, workspaceName: 
 }
 
 /** The number's display form, asked from Meta once an hour. Null when WhatsApp isn't set up or Meta can't be reached. */
-let numberCache: { token: string; at: number; value: string } | null = null;
+let numberCache: { token: string; at: number; value: string | null } | null = null;
 export async function sharedNumber(whatsapp: WhatsAppApi, config: Config): Promise<string | null> {
   if (!whatsappEnabled(config)) return null;
-  if (numberCache && numberCache.token === config.WHATSAPP_ACCESS_TOKEN && Date.now() - numberCache.at < 3_600_000) return numberCache.value;
+  if (numberCache && numberCache.token === config.WHATSAPP_ACCESS_TOKEN && Date.now() - numberCache.at < (numberCache.value ? 3_600_000 : 30_000)) return numberCache.value;
   try {
     const info = await whatsapp.phoneInfo(config.WHATSAPP_ACCESS_TOKEN, config.WHATSAPP_PHONE_NUMBER_ID);
     numberCache = { token: config.WHATSAPP_ACCESS_TOKEN, at: Date.now(), value: info.displayPhoneNumber };
     return info.displayPhoneNumber;
   } catch (err) {
     logger.warn({ err: { message: (err as Error).message } }, "whatsapp number lookup failed");
+    // Shops' pages ask for this link too: don't ask Meta again on every page view while it fails.
+    numberCache = { token: config.WHATSAPP_ACCESS_TOKEN, at: Date.now(), value: null };
     return null;
   }
 }

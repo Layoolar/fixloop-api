@@ -46,14 +46,15 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
     db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.gitHubInstallation.findMany({ where: { workspaceId, status: { not: "removed" } } }),
     db.repository.findMany({ where: { workspaceId, installation: { status: { not: "removed" } } }, orderBy: { fullName: "asc" } }),
-    // Slack, a helpdesk or WhatsApp also counts as "where issues come in".
+    // Slack, a helpdesk, WhatsApp or a shop's chat box also counts as "where issues come in".
     Promise.all([
       db.slackIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { teamName: true } }),
       db.helpdeskConnection.findFirst({ where: { workspaceId, status: "active" }, select: { kind: true } }),
       db.whatsAppIntegration.findFirst({ where: { workspaceId, status: "active" }, select: { id: true } }),
+      db.shopConnection.findFirst({ where: { workspaceId, status: { not: "removed" }, chatEnabled: true }, select: { siteUrl: true } }),
     ]),
   ]);
-  const [slackActive, helpdeskActive, whatsappActive] = otherChannels;
+  const [slackActive, helpdeskActive, whatsappActive, shopChat] = otherChannels;
   const enabled = repos.filter((r) => r.enabled);
   const home = enabled.find((r) => r.isInvestigationHome);
   const steps: Draft[] = [];
@@ -63,11 +64,11 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
   steps.push(
     tgActive
       ? { key: "telegram", state: "done", detail: tgActive.kind === "shared" ? `Customers reach you through @${tgActive.botUsername} on Telegram` : `Your Telegram bot @${tgActive.botUsername} is connected` }
-      : slackActive || helpdeskActive || whatsappActive
+      : slackActive || helpdeskActive || whatsappActive || shopChat
         ? {
             key: "telegram",
             state: "done",
-            detail: slackActive ? `Slack is connected${slackActive.teamName ? ` (${slackActive.teamName})` : ""}` : helpdeskActive ? `${helpdeskActive.kind} is connected` : "WhatsApp is on",
+            detail: slackActive ? `Slack is connected${slackActive.teamName ? ` (${slackActive.teamName})` : ""}` : helpdeskActive ? `${helpdeskActive.kind} is connected` : whatsappActive ? "WhatsApp is on" : `The chat box is on at ${new URL(shopChat!.siteUrl).host}`,
           }
         : tgError
           ? {

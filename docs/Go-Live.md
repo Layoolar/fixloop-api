@@ -45,6 +45,9 @@ Short list. Details in [Deploy.md](Deploy.md).
 - On each shop, WordPress background jobs (WP-Cron) must work, or products and pages don't sync
 - Order lookups and suggested answers need `ANTHROPIC_API_KEY` on the API server (the same key as quick answers)
 - If a shop uses a firewall or security plugin, let it accept calls to `/wp-json/chattaloop/v1/`
+- Deploy the `assets/` folder next to `dist/` (the chat box script is read from it)
+- Open `https://api.chattaloop.com/chat/v1.js` in a browser: it must show the script
+- If a CDN or proxy sits in front of the API, let it pass the `Origin` and `X-Chattaloop-Visitor` headers
 
 ## Business
 - Real prices on the landing page (they're placeholders today)

@@ -1,6 +1,6 @@
-import type { Conversation, HelpdeskConnection, SlackIntegration, TelegramIntegration, WhatsAppIntegration } from "@prisma/client";
+import type { Conversation, HelpdeskConnection, ShopConnection, SlackIntegration, TelegramIntegration, WhatsAppIntegration } from "@prisma/client";
 import type { AppDeps } from "../deps.js";
-import { decrypt } from "../lib/crypto.js";
+import { decrypt, randomToken } from "../lib/crypto.js";
 import { HELPDESK_LABEL, HelpdeskError, type HelpdeskConn, type HelpdeskCreds } from "../integrations/helpdesk/client.js";
 import { SlackError } from "../integrations/slack/client.js";
 import { TelegramError, type InlineButton } from "../integrations/telegram/client.js";
@@ -11,13 +11,14 @@ import { WhatsAppError } from "../integrations/whatsapp/client.js";
 // tickets (where "sending" posts a private note for the team, never a reply to the customer),
 // and WhatsApp chats on Fixloop's own number (free-form replies only within 24 hours).
 
-export const CHANNEL_INCLUDE = { integration: true, slack: true, helpdesk: true, whatsapp: true } as const;
+export const CHANNEL_INCLUDE = { integration: true, slack: true, helpdesk: true, whatsapp: true, shop: true } as const;
 
 export type ChannelConversation = Conversation & {
   integration: TelegramIntegration | null;
   slack: SlackIntegration | null;
   helpdesk: HelpdeskConnection | null;
   whatsapp: WhatsAppIntegration | null;
+  shop: ShopConnection | null;
 };
 
 type Deps = Pick<AppDeps, "telegram" | "slack" | "helpdesk" | "whatsapp" | "config">;
@@ -31,6 +32,8 @@ export class ChannelError extends Error {}
 
 export function channelActive(c: ChannelConversation): boolean {
   if (c.source === "demo") return true;
+  // The chat box asks us for messages, so it works even while our calls to the shop fail.
+  if (c.shop) return c.shop.status !== "removed" && c.shop.chatEnabled;
   return (c.integration ?? c.slack ?? c.helpdesk ?? c.whatsapp)?.status === "active";
 }
 
@@ -39,6 +42,7 @@ export function channelName(c: ChannelConversation): string {
   if (c.slack) return "Slack app";
   if (c.helpdesk) return HELPDESK_LABEL[c.helpdesk.kind];
   if (c.whatsapp) return "WhatsApp";
+  if (c.shop) return "website chat";
   if (c.source === "demo") return "demo";
   return "channel";
 }
@@ -65,6 +69,8 @@ export function replyTarget(c: Pick<ChannelConversation, "slackIntegrationId">, 
 export async function sendText(deps: Deps, c: ChannelConversation, opts: { text: string; replyTo?: string | null; buttons?: InlineButton[][] }): Promise<{ messageId: string }> {
   // Demo data ("See it with demo data"): nothing leaves; the answer counts as sent.
   if (c.source === "demo") return { messageId: `demo-${Date.now()}` };
+  // Website chat: the caller stores the message, and the visitor's chat box picks it up from there.
+  if (c.shop) return { messageId: `web-${randomToken(12)}` };
   try {
     if (c.integration) {
       const replyTo = opts.replyTo ? Number(opts.replyTo) : undefined;

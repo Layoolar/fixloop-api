@@ -7,6 +7,7 @@ import { audit } from "../lib/audit.js";
 import { decrypt, encrypt, randomToken, safeEqual, sha256 } from "../lib/crypto.js";
 import { HttpError, unauthorized } from "../lib/errors.js";
 import { logger } from "../lib/logger.js";
+import { DEFAULT_CHAT_COLOR, DEFAULT_GREETING } from "../chat/defaults.js";
 import { HEADER, pingProof, signatureValid, signedHeaders } from "./signing.js";
 import { deleteShopArticles, syncView } from "./sync.js";
 import { createShopTransport, SHOP_API_PATH, ShopCallError } from "./transport.js";
@@ -61,7 +62,7 @@ export async function exchangeConnectCode(deps: Deps, input: { code: string; ver
   const shop = await db.shopConnection.upsert({ where: { workspaceId: row.workspaceId }, create: { workspaceId: row.workspaceId, ...data }, update: data });
   await audit(db, { workspaceId: row.workspaceId, actorType: "user", actorId: row.userId, action: "shop.connected", targetType: "shop", targetId: shop.id, metadata: { site: row.siteUrl } });
   const ws = await db.workspace.findUniqueOrThrow({ where: { id: row.workspaceId }, select: { name: true } });
-  return { shopId: shop.id, secret, workspace: ws.name };
+  return { shopId: shop.id, secret, workspace: ws.name, chatKey: shop.chatKey };
 }
 
 // ---- Calls from the plugin ----
@@ -176,5 +177,6 @@ export const serializeShop = (s: ShopConnection) => ({
   lastError: s.lastError,
   pluginVersion: s.pluginVersion,
   sync: syncView(s),
+  chat: { enabled: s.chatEnabled, color: s.chatColor ?? DEFAULT_CHAT_COLOR, greeting: s.chatGreeting, defaultGreeting: DEFAULT_GREETING, links: s.chatLinks },
   createdAt: s.createdAt,
 });
