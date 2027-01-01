@@ -44,10 +44,20 @@ describe("setup status", () => {
     expect(url.searchParams.get("filename")).toBe(".github/workflows/fixloop.yml");
     expect(url.searchParams.get("value")).toBe(list.workflowTemplate);
 
-    // The helper file appears: the next poll notices it and starts the connection test once.
+    // The helper file appears before any Claude key: no test yet (it would only fail).
     github.workflows.add("acme/api");
     await db.repository.updateMany({ where: { workspaceId: user.workspaceId }, data: { lastCheckedAt: null } });
     s = await get();
+    expect(stepState(s.steps)).toMatchObject({ workflow: "done", connection_test: "todo" });
+    expect(step(s, "connection_test")).toMatchObject({ detail: "Ready to check everything works", action: "run_test" });
+    expect(await db.task.count({ where: { repositoryId: repo.id, type: "connection_test" } })).toBe(0);
+
+    // The key is added on GitHub's own page (an organization secret here): the next poll finds it and starts the test once.
+    github.secretsAllowed.add("acme/api");
+    github.orgSecrets.set("acme/api", ["ANTHROPIC_API_KEY"]);
+    await db.repository.updateMany({ where: { workspaceId: user.workspaceId }, data: { lastCheckedAt: null } });
+    s = await get();
+    await db.repository.updateMany({ where: { workspaceId: user.workspaceId }, data: { lastCheckedAt: null } });
     await get();
     expect(stepState(s.steps)).toMatchObject({ workflow: "done", connection_test: "todo" });
     expect(step(s, "connection_test").detail).toContain("Checking everything works");
@@ -67,6 +77,12 @@ describe("setup status", () => {
     await db.task.update({ where: { id: test.id }, data: { state: "completed", failureCategory: null, result: { checks: [{ name: "oidc", ok: true, detail: "ok" }, { name: "anthropic", ok: false, detail: "401" }] } } });
     s = await get();
     expect(step(s, "connection_test")).toMatchObject({ state: "action_needed", action: "add_claude_key" });
+
+    // A database address is saved but the check failed: that's a problem to fix, not "optional".
+    await db.task.update({ where: { id: test.id }, data: { result: { checks: [{ name: "anthropic", ok: true, detail: "ok" }, { name: "database", ok: false, detail: "Could not connect: timeout" }] } } });
+    s = await get();
+    expect(step(s, "connection_test")).toMatchObject({ state: "action_needed", detail: "Claude works, but we couldn't read your database", action: "send_to_developer" });
+    expect(step(s, "connection_test").fix).toContain("Could not connect: timeout");
 
     await db.task.update({ where: { id: test.id }, data: { result: { checks: [{ name: "anthropic", ok: true, detail: "ok" }, { name: "database", ok: false, detail: "Not configured" }], repo_description: "Takes orders and payments for the shop." } } });
     await onTaskCompleted(db, test.id);

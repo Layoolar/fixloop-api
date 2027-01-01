@@ -41,6 +41,12 @@ export interface SetupStatus {
   live: boolean;
 }
 
+/** A database address is saved but the check couldn't use it ("Not configured" means there is none, which is fine). */
+function dbBroken(checks: Check[]): boolean {
+  const db = checks.find((c) => c.name === "database");
+  return !!db && !db.ok && !db.detail.startsWith("Not configured");
+}
+
 export async function setupStatus(db: Db, workspaceId: string): Promise<SetupStatus> {
   const [telegram, installs, repos, otherChannels] = await Promise.all([
     db.telegramIntegration.findMany({ where: { workspaceId, status: { not: "removed" } } }),
@@ -191,6 +197,18 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
   const claude = checks.find((c) => c.name === "anthropic");
   if (latest && ["created", "dispatched", "running"].includes(latest.state)) {
     steps.push({ key: "connection_test", state: "todo", detail: "Checking everything works… (about 1–2 minutes)" });
+  } else if (latest?.state === "completed" && home && latest.repositoryId === home.id && claude?.ok !== false && dbBroken(checks)) {
+    const dbCheck = checks.find((c) => c.name === "database")!;
+    const help = failureHelp("database_error")!;
+    steps.push({
+      key: "connection_test",
+      state: "action_needed",
+      detail: `Claude works, but ${help.title.charAt(0).toLowerCase()}${help.title.slice(1)}`,
+      why: help.why,
+      action: help.action,
+      fix: `${help.fix} What the check said: ${dbCheck.detail}`,
+      copy: help.copy,
+    });
   } else if (latest?.state === "completed" && home && latest.repositoryId === home.id && claude?.ok !== false) {
     const dbCheck = checks.find((c) => c.name === "database");
     steps.push({
@@ -215,7 +233,7 @@ export async function setupStatus(db: Db, workspaceId: string): Promise<SetupSta
     steps.push({
       key: "connection_test",
       state: "todo",
-      detail: home?.workflowStatus === "present" ? "Ready to check everything works" : "Starts by itself once the helper file is in place",
+      detail: home?.workflowStatus === "present" ? "Ready to check everything works" : "Starts by itself once the helper file and your Claude key are in place",
       ...(home?.workflowStatus === "present" ? { action: "run_test" as const } : {}),
       fix: home ? `Click Test connection on ${home.fullName}.` : "Pick an investigation home, then click Test connection on it.",
     });

@@ -1,6 +1,7 @@
 import type { Repository } from "@prisma/client";
 import type { AppDeps } from "../deps.js";
 import type { Db } from "../db.js";
+import { GitHubError } from "../integrations/github/client.js";
 import { randomToken } from "../lib/crypto.js";
 import { logger } from "../lib/logger.js";
 import { audit } from "../lib/audit.js";
@@ -79,9 +80,53 @@ export async function startConnectionTest(
 
 const RECHECK_MS = 15_000;
 
+/** Secrets that give the runner Claude: an API key, a subscription token or the trial pass. */
+export const CLAUDE_SECRETS = ["ANTHROPIC_API_KEY", "CLAUDE_CODE_OAUTH_TOKEN", "FIXLOOP_PROXY_TOKEN"] as const;
+
+/**
+ * Whether the repo has a Claude secret (its own or an organization one). null when GitHub doesn't
+ * let us see secret names (the optional Secrets permission): then a person starts the test.
+ */
+export async function hasClaudeSecret(github: AppDeps["github"], installationId: number, fullName: string): Promise<boolean | null> {
+  const isClaude = (n: string) => (CLAUDE_SECRETS as readonly string[]).includes(n);
+  try {
+    if ((await github.listSecretNames(installationId, fullName)).some(isClaude)) return true;
+  } catch (err) {
+    if (err instanceof GitHubError && (err.status === 403 || err.status === 404)) return null;
+    throw err;
+  }
+  // Personal accounts have no organization secrets: GitHub answers 404 there.
+  return (await github.listOrgSecretNames(installationId, fullName).catch(() => [] as string[])).some(isClaude);
+}
+
+/**
+ * Starts the connection test on the main app once the helper file and a Claude secret are both
+ * there and no test is running. `claudeSaved` skips the secret check right after we saved one.
+ * Returns whether a test started. Never throws.
+ */
+export async function startTestWhenReady(
+  deps: Pick<AppDeps, "db" | "github">,
+  repo: Repository & { installation: { installationId: bigint | number | string } },
+  opts: { claudeSaved?: boolean; actor?: { type: "user"; id: string } | { type: "system" } } = {},
+): Promise<boolean> {
+  try {
+    if (!repo.isInvestigationHome || !repo.enabled || repo.workflowStatus !== "present") return false;
+    const active = await deps.db.task.count({ where: { repositoryId: repo.id, type: "connection_test", state: { in: ["created", "dispatched", "running"] } } });
+    if (active) return false;
+    if (!opts.claudeSaved && (await hasClaudeSecret(deps.github, Number(repo.installation.installationId), repo.fullName)) !== true) return false;
+    const { installation: _i, ...plain } = repo;
+    await startConnectionTest(deps, plain as Repository, opts.actor ?? { type: "system" });
+    return true;
+  } catch (err) {
+    logger.warn({ repo: repo.fullName, err: { message: (err as Error).message } }, "automatic connection test failed to start");
+    return false;
+  }
+}
+
 /**
  * Looks for the helper file in enabled repos that don't have it yet (at most every 15 seconds per
- * repo). When the main app's file appears, the connection test starts on its own. Never throws.
+ * repo). The connection test starts on its own once the main app has the file and a Claude key:
+ * when the file appears, or later when the key appears. Never throws.
  */
 export async function refreshWorkflows(deps: Pick<AppDeps, "db" | "github">, workspaceId: string, now = Date.now()): Promise<void> {
   const { db, github } = deps;
@@ -111,12 +156,27 @@ export async function refreshWorkflows(deps: Pick<AppDeps, "db" | "github">, wor
         data: { workflowStatus: status, lastCheckedAt: new Date(now) },
       });
       if (status !== "present" || changed.count === 0 || !repo.isInvestigationHome) continue;
-      const active = await db.task.count({ where: { repositoryId: repo.id, type: "connection_test", state: { in: ["created", "dispatched", "running"] } } });
-      if (active) continue;
-      const { installation: _i, ...plain } = repo;
-      await startConnectionTest(deps, plain, { type: "system" }).catch((err: Error) =>
-        logger.warn({ repo: repo.fullName, err: { message: err.message } }, "automatic connection test failed to start"),
-      );
+      await startTestWhenReady(deps, { ...repo, workflowStatus: "present" });
+    }
+
+    // The file is there but no test ever ran, usually because the Claude key came later
+    // (added on GitHub's own page). Look for the key at most every 15 seconds.
+    const waiting = await db.repository.findMany({
+      where: {
+        workspaceId,
+        enabled: true,
+        isInvestigationHome: true,
+        workflowStatus: "present",
+        installation: { status: "active" },
+        tasks: { none: { type: "connection_test" } },
+        OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: new Date(now - RECHECK_MS) } }],
+      },
+      include: { installation: true },
+      take: 5,
+    });
+    for (const repo of waiting) {
+      await db.repository.update({ where: { id: repo.id }, data: { lastCheckedAt: new Date(now) } });
+      await startTestWhenReady(deps, repo);
     }
   } catch (err) {
     logger.warn({ err: { message: (err as Error).message } }, "refreshWorkflows failed");
